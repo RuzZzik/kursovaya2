@@ -2,6 +2,8 @@
 
 Локальная учебная система по дисциплине «Экология данных». В ней ведут реестр, проверяют кандидатов на утилизацию, сравнивают жадный и целочисленный календарные планы, согласуют передачу и ведут план-факт. PostgreSQL хранит записи и версии, Redis обслуживает очередь RQ. Данные и коэффициенты демонстрации учебные.
 
+Для нативного запуска из PowerShell используйте [инструкцию для Windows](docs/WINDOWS.md). Ниже описан запуск в Linux и Ubuntu WSL2.
+
 ## Подготовка Ubuntu WSL2 или Linux
 
 Все команды выполняются в Ubuntu WSL2 или Linux. На Windows откройте Ubuntu командой `wsl -d Ubuntu`. Для новой среды используйте проект из домашнего каталога Linux, дисковую папку `/mnt/c/…` также можно открыть из WSL. Основная проверенная конфигурация — Ubuntu 26.04, Python 3.11, PostgreSQL 18, Redis 8. Схема поддерживает PostgreSQL 15 и новее.
@@ -63,7 +65,7 @@ python -c 'from secrets import token_urlsafe; [print(name + "=" + token_urlsafe(
 
 ```bash
 alembic upgrade head
-DATABASE_URL="$(python -c 'from app.config import settings; print(settings().restore_database_url)')" alembic upgrade head
+alembic -x target=restore upgrade head
 python -m app.cli create-admin
 python -m app.cli seed-demo --seed 42
 ```
@@ -82,7 +84,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Откройте **http://127.0.0.1:8000**. Проверьте `curl http://127.0.0.1:8000/health`. Для API используйте `/openapi.json`. После входа на `/auth/session` можно получить CSRF-токен для запросов API, заголовок `X-CSRF-Token` обязателен для изменений. Остановить свои процессы можно сочетанием Ctrl+C.
 
-Если /health отвечает, а вход или реестр возвращают 503, проверьте правильность PostgreSQL URL и `alembic current`. При ошибке очереди проверьте `redis-cli ping`, Redis DB, запустите worker и используйте «Повторить неудачную попытку». При ошибке CBC проверьте команду `PULP_CBC_CMD().available()` и права запуска. Запуск проекта с нативным Redis на Windows не проверялся.
+Если /health отвечает, а вход или реестр возвращают 503, проверьте правильность PostgreSQL URL и `alembic current`. При ошибке очереди проверьте `redis-cli ping`, Redis DB, запустите worker и используйте «Повторить неудачную попытку». При ошибке CBC проверьте команду `PULP_CBC_CMD().available()` и права запуска.
 
 ## Тесты, демонстрация и эксплуатация
 

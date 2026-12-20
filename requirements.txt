@@ -18,3 +18,4 @@ cryptography==45.0.7
 python-multipart==0.0.22
 itsdangerous==2.2.0
 tzdata==2025.2
+pywin32==311; sys_platform == "win32"

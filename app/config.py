@@ -1,4 +1,5 @@
 from functools import lru_cache
+from os import getenv, name
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -29,4 +30,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def settings() -> Settings:
-    return Settings()
+    profile = getenv("DISPOSAL_ENV_FILE")
+    if not profile:
+        profile = ".env.windows" if name == "nt" and Path(".env.windows").is_file() else ".env"
+    return Settings(_env_file=profile)

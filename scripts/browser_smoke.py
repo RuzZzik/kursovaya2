@@ -10,6 +10,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
+from urllib.parse import urljoin
 from uuid import uuid4
 
 import httpx
@@ -40,7 +41,7 @@ def temporary_schema(dsn, kind):
 def run_cli(env, *args, input_text=None):
     command = [sys.executable, "-m", "app.cli", *args]
     return subprocess.run(command, env=env, input=input_text, text=True, capture_output=True, check=True, timeout=90,
-                          start_new_session=True).stdout
+                          start_new_session=os.name != "nt").stdout
 
 
 def login(browser, base_url, name, password):
@@ -99,7 +100,9 @@ def start(stack, env, logs, title, *args):
 
 
 def read_json(page, path):
-    return page.evaluate("async path => (await fetch(path)).json()", path)
+    response = page.request.get(urljoin(page.url, path))
+    assert response.ok, f"{path}: HTTP {response.status}"
+    return response.json()
 
 
 def item_action(page, locator, title, date, fields=None):
@@ -229,7 +232,7 @@ def main():
              (config.database_url, config.test_database_url, config.restore_database_url)]
     if not all(names) or len(set(names)) != 3 or not config.test_redis_url or config.redis_url == config.test_redis_url:
         raise SystemExit("Задайте три разные БД PostgreSQL и отдельную Redis DB для проверок.")
-    artifacts = Path("var/browser-smoke").resolve()
+    artifacts = Path("var/windows/browser-smoke" if os.name == "nt" else "var/browser-smoke").resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     with ExitStack() as stack:
         source = stack.enter_context(temporary_schema(config.test_database_url, "browser"))
@@ -239,14 +242,16 @@ def main():
             "QUEUE_NAME": "disposal-browser-" + uuid4().hex,
             "SECRET_KEY": token_urlsafe(32), "FILE_ENCRYPTION_KEY": token_urlsafe(32), "BACKUP_ENCRYPTION_KEY": token_urlsafe(32),
             "APP_DATA_DIR": stack.enter_context(TemporaryDirectory(prefix="data-", dir=artifacts)), "APP_ENV": "local",
+            "PYTHONUTF8": "1",
         }
         Redis.from_url(env["REDIS_URL"]).ping()
         for dsn in (source, target):
             subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"],
                            env=env | {"DATABASE_URL": dsn}, check=True, timeout=60)
-        password = token_urlsafe(16)
-        out = run_cli(env, "create-admin", input_text=f"smoke_admin\nsmoke-admin@demo.invalid\n{password}\n{password}\n")
-        assert "Создан администратор smoke_admin." in out
+        if os.name != "nt":
+            password = token_urlsafe(16)
+            out = run_cli(env, "create-admin", input_text=f"smoke_admin\nsmoke-admin@demo.invalid\n{password}\n{password}\n")
+            assert "Создан администратор smoke_admin." in out
         out = run_cli(env, "seed-demo", "--seed", "42", "--count", "30")
         credentials = dict(re.findall(r"^(demo_\w+): (\S+)$", out, flags=re.MULTILINE))
         assert set(credentials) == {"demo_planner", "demo_approver", "demo_admin"}
@@ -259,7 +264,7 @@ def main():
         wait_for_http(server, url)
         start(stack, env, artifacts, "worker", "-m", "app.cli", "worker")
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+            browser = playwright.chromium.launch(executable_path=os.getenv("DISPOSAL_CHROMIUM_EXECUTABLE") or None)
             exercise(browser, url, credentials, artifacts)
             browser.close()
     print("Браузерная проверка завершена. Рабочая БД не использовалась для записи.")

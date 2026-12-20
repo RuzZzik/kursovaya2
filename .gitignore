@@ -1,4 +1,5 @@
 .env
+.env.windows
 .venv/
 .venv-linux/
 __pycache__/

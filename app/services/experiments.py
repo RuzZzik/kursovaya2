@@ -3,6 +3,7 @@ import json
 import platform
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from importlib.metadata import version as package_version
 from pathlib import Path
 
 import pulp
@@ -66,7 +67,8 @@ def run_experiments(output: Path, seed: int = 42, as_of: date = DEFAULT_DATE, co
             })
     report = {
         "measured_at": datetime.now(timezone.utc).isoformat(), "platform": platform.platform(),
-        "processor": platform.processor(), "python": platform.python_version(), "pulp": pulp.__version__,
+        "processor": platform.processor(), "python": platform.python_version(), "pulp": package_version("PuLP"),
+        "pulp_module_version": pulp.__version__,
         "seed": seed, "as_of": as_of.isoformat(), "count": count,
         "generator_version": GENERATOR_VERSION, "dataset_sha256": dataset_hash(assets),
         "configurations": configurations, "rows": rows,

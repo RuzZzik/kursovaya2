@@ -2,6 +2,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from os import name as os_name
 from time import perf_counter
 
 import pulp
@@ -229,7 +230,9 @@ def solve(problem: Problem) -> Result:
     model.setObjective(benefit)
 
     def invoke(seconds):
-        model.solve(pulp.PULP_CBC_CMD(msg=False, timeLimit=seconds, threads=1))
+        # Windows CBC работает последовательно при threads=0. При threads=1
+        # он создаёт вспомогательный поток, который может зависнуть при ветвлении.
+        model.solve(pulp.PULP_CBC_CMD(msg=False, timeLimit=seconds, threads=0 if os_name == "nt" else 1))
 
     def incumbent():
         if model.sol_status not in {pulp.LpSolutionOptimal, pulp.LpSolutionIntegerFeasible}:

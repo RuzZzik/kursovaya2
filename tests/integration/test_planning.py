@@ -1,3 +1,5 @@
+import os
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from time import sleep
@@ -42,7 +44,12 @@ def real_queue(database, monkeypatch):
 
 
 def drain(instance):
-    worker = SimpleWorker([instance], connection=instance.connection, serializer=JSONSerializer, job_class=PlanningJob)
+    worker_type = SimpleWorker
+    if os.name == "nt":
+        from app.tasks.windows_worker import WindowsWorker
+
+        worker_type = WindowsWorker
+    worker = worker_type([instance], connection=instance.connection, serializer=JSONSerializer, job_class=PlanningJob)
     worker.work(burst=True, logging_level="ERROR")
 
 
@@ -250,7 +257,17 @@ def test_rq_timeout_keeps_no_partial_result(database, client_for, account, real_
     job.timeout = 1
     job.save()
     with monkeypatch.context() as slowed:
-        slowed.setattr(task_module, "solve", lambda problem: sleep(3))
+        if os.name == "nt":
+            from app.tasks import windows_worker
+
+            popen = windows_worker.subprocess.Popen
+
+            def blocked_child(command, **kwargs):
+                return popen([sys.executable, "-c", "import sys, time; sys.stdin.buffer.read(1); time.sleep(20)"], **kwargs)
+
+            slowed.setattr(windows_worker.subprocess, "Popen", blocked_child)
+        else:
+            slowed.setattr(task_module, "solve", lambda problem: sleep(3))
         drain(real_queue)
     state = planner.get(f"{D}/runs/{run}").json()
     assert state["job_state"] == "failed"
@@ -259,3 +276,23 @@ def test_rq_timeout_keeps_no_partial_result(database, client_for, account, real_
     retry = start(planner, key, ["milp"], retry=True)[0]
     drain(real_queue)
     assert planner.get(f"{D}/runs/{retry}").json()["solver_status"] == "optimal"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Проверка восстановления после исчезновения Windows worker.")
+def test_native_worker_without_lease_is_reconciled(database, client_for, account, real_queue):
+    setup_catalog(database, account)
+    planner = client_for("planner")
+    assert planner.post(D + "/assets", json=demo_asset("WINDOWS-STOP")).status_code == 201
+    run = start(planner, new_scenario(planner, new_assessment(planner)), ["greedy"])[0]
+    with Session(database) as db:
+        row = db.get(PlanRun, run)
+        job = real_queue.fetch_job("disposal-" + row.job_token)
+        job.meta["windows_supervised"] = True
+        job.save_meta()
+        job.set_status("started")
+        row.job_state = "running"
+        row.started_at = now() - timedelta(seconds=30)
+        db.commit()
+    report = planner.get(f"{D}/runs/{run}").json()
+    assert report["job_state"] == "failed"
+    assert report["metrics"] == {}
