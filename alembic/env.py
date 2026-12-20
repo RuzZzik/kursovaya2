@@ -3,6 +3,7 @@ from alembic import context
 from app.config import settings
 from app.db import Base, engine_for
 import app.models
+import app.models.planning
 
 
 if context.is_offline_mode():

@@ -121,6 +121,7 @@ def add_asset(db: Session, data: AssetData, actor_id: int, source_id: int | None
         fail(422, "Передача и завершение регистрируются в согласованном плане.")
     if not prevalidated:
         lock(db)
+        lock(db, PLANNING_LOCK, shared=False)
         lock(db, IMPORT_LOCK, shared=False)
         verify_catalogs(db, data)
         if db.scalar(select(AssetRow.id).where(AssetRow.inventory_number == data.inventory_number)):

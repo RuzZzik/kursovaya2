@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     restore_database_url: str = ""
     redis_url: str = "redis://127.0.0.1:6379/4"
     test_redis_url: str = ""
+    queue_name: str = "disposal-plan"
     secret_key: str = ""
     file_encryption_key: str = ""
     backup_encryption_key: str = ""

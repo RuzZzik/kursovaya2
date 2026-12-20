@@ -14,6 +14,7 @@ from app.db import engine_for
 from app.models import User
 from app.services.auth import Registration, create_user
 from app.services.common import audit
+from app.services.contractors import seed_demo_contractors
 from app.services.experiments import run_experiments
 from app.services.imports import FILE_MAX, confirm_import, make_preview, safe_name, seed_inventory, short_validation
 from app.services.inventory import seed_catalogs
@@ -53,6 +54,8 @@ def seed_demo(seed: int, count: int):
         for username, password in created:
             print(f"{username}: {password}")
         report = seed_inventory(db, accounts["planner"].id, seed, count)
+        seed_demo_contractors(db, accounts["admin"].id)
+        db.commit()
         print(f"Импорт {report['id']}: {report['status']}, записей {report['count']}.")
         if report["status"] == "rejected":
             raise ValueError("Данные не изменены. Проверьте конфликты в отчёте импорта.")
@@ -91,6 +94,7 @@ def main():
     experiment.add_argument("--count", type=int, default=500)
     experiment.add_argument("--output", type=Path, default=Path("var/experiment"))
     commands.add_parser("create-admin", help="Интерактивно создать администратора")
+    commands.add_parser("worker", help="Запустить отдельный обработчик очереди Redis")
     demo = commands.add_parser("seed-demo", help="Создать учебные записи и аккаунты")
     demo.add_argument("--seed", type=int, default=42)
     demo.add_argument("--count", type=int, default=500)
@@ -106,6 +110,9 @@ def main():
             print(f"Расчёт завершён. SHA-256 набора: {report['dataset_sha256']}. Файлы: {args.output}")
         elif args.command == "create-admin":
             create_admin()
+        elif args.command == "worker":
+            from app.tasks.queue import work
+            work()
         elif args.command == "seed-demo":
             seed_demo(args.seed, args.count)
         elif args.command == "import-local":

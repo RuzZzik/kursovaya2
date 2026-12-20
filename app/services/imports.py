@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import AssetRow, Category, Department, ImportErrorRow, ImportRun, Location, SourceDataset, SourceVersion, User
-from app.services.common import IMPORT_LOCK, audit, fail, lock, now, sha
+from app.services.common import IMPORT_LOCK, PLANNING_LOCK, audit, fail, lock, now, sha
 from app.services.domain import AssetData
 from app.services.files import decrypt, encrypt, managed_path, source_dir, write_file
 from app.services.generator import DEFAULT_DATE, GENERATOR_VERSION, dataset_hash, generate
@@ -239,6 +239,7 @@ def raw_source(source: SourceVersion) -> bytes:
 
 def confirm_import(db: Session, user: User, import_id: int) -> dict:
     lock(db)
+    lock(db, PLANNING_LOCK, shared=False)
     lock(db, IMPORT_LOCK, shared=False)
     run = get_import(db, user.id, user.role, import_id, for_update=True)
     if run.status == "confirmed":

@@ -8,6 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.errors import add_handlers
 from app.api.inventory import router as inventory_router
+from app.api.planning import router as planning_router
 from app.config import settings
 from app.services.auth import SESSION_HOURS, router as auth_router
 from app.services.imports import FILE_MAX
@@ -23,6 +24,7 @@ app.add_middleware(SessionMiddleware, secret_key=config.secret_key or token_urls
 add_handlers(app, templates)
 app.include_router(auth_router)
 app.include_router(inventory_router)
+app.include_router(planning_router)
 
 
 @app.middleware("http")
