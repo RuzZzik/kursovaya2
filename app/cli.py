@@ -95,6 +95,7 @@ def main():
     experiment.add_argument("--output", type=Path, default=Path("var/experiment"))
     commands.add_parser("create-admin", help="Интерактивно создать администратора")
     commands.add_parser("worker", help="Запустить отдельный обработчик очереди Redis")
+    commands.add_parser("retention", help="Архивировать данные по правилам хранения")
     demo = commands.add_parser("seed-demo", help="Создать учебные записи и аккаунты")
     demo.add_argument("--seed", type=int, default=42)
     demo.add_argument("--count", type=int, default=500)
@@ -113,6 +114,12 @@ def main():
         elif args.command == "worker":
             from app.tasks.queue import work
             work()
+        elif args.command == "retention":
+            from app.services.common import now
+            from app.services.lifecycle import retention
+            with Session(engine_for(settings().database_url)) as db:
+                report = retention(db, now())
+            print(f"Архивировано записей: {report['archived']}.")
         elif args.command == "seed-demo":
             seed_demo(args.seed, args.count)
         elif args.command == "import-local":

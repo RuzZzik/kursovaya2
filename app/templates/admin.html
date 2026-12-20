@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "components.html" import pill, empty, message %}
+{% block title %}Администрирование{% endblock %}
+{% block content %}
+<header class="pagehead"><div><h1>Администрирование</h1><p>Пользователи, справочники, методика и восстановление данных.</p></div></header>
+<div class="actions mb-3">{% for key,name in [('accounts','Пользователи'),('catalogs','Справочники'),('settings','Настройки методики'),('backups','Резервные копии')] %}
+<a class="btn {{ 'btn-primary' if tab==key else 'btn-outline-secondary' }}" href="/admin?tab={{ key }}">{{ name }}</a>{% endfor %}</div>
+{% if tab=="accounts" %}
+<section class="panel"><div class="panel-header"><h2>Аккаунты и роли</h2></div>
+<div class="table-responsive"><table class="table"><thead><tr><th>Пользователь</th><th>Роль</th><th>Доступ</th><th>Управление</th></tr></thead><tbody>
+{% for row in users %}<tr><td>{{ row.username }}<div class="small muted">{{ row.email }}</div></td><td>{{ row.role|label }}</td><td>{{ pill("active" if row.is_active else "blocked") }}</td>
+<td><form class="actions" data-endpoint="/api/admin/users/{{ row.id }}" data-method="PATCH">
+<select name="role" class="form-select" aria-label="Роль {{ row.username }}">{% for role in ["planner","approver","admin"] %}<option value="{{ role }}"{{ ' selected' if row.role==role else '' }}>{{ role|label }}</option>{% endfor %}</select>
+<label><span><input type="checkbox" name="is_active" data-boolean{{ ' checked' if row.is_active else '' }}> Активен</span></label><button class="btn btn-outline-secondary">Применить</button>{{ message() }}</form></td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="panel"><h2>Создать пользователя</h2><form class="form-grid mt-2" data-endpoint="/api/admin/users">
+<label>Имя<input class="form-control" name="username" minlength="3" maxlength="50" required></label>
+<label>Почта<input class="form-control" type="email" name="email" required></label>
+<label>Пароль<input class="form-control" type="password" name="password" minlength="10" autocomplete="new-password" required></label>
+<label>Роль<select class="form-select" name="role">{% for role in ["planner","approver","admin"] %}<option value="{{ role }}">{{ role|label }}</option>{% endfor %}</select></label>
+<div><button class="btn btn-primary">Создать</button>{{ message() }}</div></form></section>
+{% elif tab=="catalogs" %}
+{% for key,title in [('categories','Категории'),('departments','Подразделения'),('locations','Площадки')] %}
+<section class="panel"><h2>{{ title }}</h2>
+{% for item in catalogs[key] %}<details class="box"><summary>{{ item.name }} · {{ item.code }} · версия {{ item.version_no }}</summary>
+<form data-method="PUT" data-mode="json-editor" data-endpoint="/api/admin/catalogs/{{ key }}">
+<textarea class="form-control mb-2" rows="6" aria-label="Сведения справочника">{{ item|tojson(indent=2) }}</textarea><button class="btn btn-outline-secondary">Сохранить</button>{{ message() }}</form></details>{% endfor %}
+<details class="box"><summary>Добавить запись</summary><form class="form-grid" data-method="PUT" data-endpoint="/api/admin/catalogs/{{ key }}"><label>Код<input class="form-control" name="code" pattern="[a-z0-9_-]+" required></label><label>Наименование<input class="form-control" name="name" required></label>
+{% if key=="categories" %}{% for field,label in [('normative_months','Срок, мес.'),('reference_kwh','Энергия, кВт·ч/мес'),('reference_maintenance','Обслуживание, ₽/мес')] %}
+<label>{{ label }}<input class="form-control" type="number" step="any" min=".01" name="{{ field }}" required></label>{% endfor %}{% endif %}
+<div><button class="btn btn-primary">Добавить</button>{{ message() }}</div></form></details></section>
+{% endfor %}
+<section class="panel"><h2>Исполнители</h2><p class="small muted">Допуск и тарифы — условные параметры. Передача реальному исполнителю требует внешней проверки.</p>
+{% for item in contractors %}<details class="box"><summary>{{ item.terms.name }} · версия {{ item.terms.version_no }}</summary>
+<form data-method="PUT" data-mode="json-editor" data-endpoint="/api/admin/contractors"><textarea class="form-control mb-2" rows="12" aria-label="Тарифы и категории">{{ item|tojson(indent=2) }}</textarea><button class="btn btn-outline-secondary">Сохранить тарифы и лимиты</button>{{ message() }}</form></details>{% endfor %}
+<details class="box"><summary>Добавить исполнителя</summary><form data-method="PUT" data-mode="json-editor" data-endpoint="/api/admin/contractors">
+<textarea class="form-control mb-2" rows="12" aria-label="Новый исполнитель">{
+  "code": "demo-new",
+  "description": "Учебное моделирование",
+  "verified_until": "2027-01-31",
+  "terms": {
+    "id": 0, "name": "Учебный исполнитель", "active": true,
+    "admitted_until": "2027-01-31", "locations": ["central"],
+    "rates": {"pc": {"per_unit": 100, "per_kg": 10}},
+    "default_capacity": {"units": 10, "mass_kg": 120},
+    "capacities": {}, "unavailable_months": []
+  }
+}</textarea><button class="btn btn-primary">Добавить</button>{{ message() }}</form></details></section>
+{% elif tab=="settings" %}
+<section class="panel"><h2>Действующая методика</h2><p class="muted mt-2">Изменения вступают в силу при создании следующего снимка. Веса в сумме равны 1.</p>
+<form data-mode="json-editor" data-method="PUT" data-endpoint="/api/admin/method"><textarea class="form-control mb-2" rows="20" aria-label="Параметры методики">{{ method|tojson(indent=2) }}</textarea><button class="btn btn-primary">Сохранить версию</button>{{ message() }}</form></section>
+{% elif tab=="backups" %}
+<section class="panel"><div class="panel-header"><h2>Создание копии</h2></div>
+<form data-endpoint="/api/admin/backups" class="actions"><label>Состав<select name="kind" class="form-select"><option value="full">Полная</option><option value="incremental">Инкрементальная от последней</option></select></label><button class="btn btn-primary">Создать архив</button>{{ message() }}</form></section>
+<section class="panel"><h2>Проверка и восстановление</h2><p class="muted small mt-2">Восстановление выполняется в заранее настроенную пустую базу с применёнными миграциями.</p>
+{% if backups %}<div class="table-responsive"><table class="table"><thead><tr><th>Копия</th><th>Тип</th><th>Гранулярность</th><th>Размер, байт</th><th>Проверка</th><th>Действия</th></tr></thead><tbody>
+{% for row in backups %}<tr><td>№{{ row.id }} · {{ row.created_at[:10] }}{% if row.parent_id %}<div class="small muted">Родитель №{{ row.parent_id }}</div>{% endif %}</td>
+<td>{{ pill(row.kind) }}</td><td><details><summary>{{ row.summary.tables|length }} табл. · {{ row.summary.files }} файлов</summary><p class="small">{{ row.summary.tables|join(", ") }} · Файлов удалено {{ row.summary.deleted_files }}</p><small>{{ row.sha256 }}</small></details></td>
+<td>{{ row.size_bytes }}</td><td>{{ pill(row.status) }} {% if row.verified %}<div class="small muted">{{ row.verified[:19]|replace('T',' ') }}</div>{% endif %}{% if row.restore_result %}<div class="small">{% if row.restore_result.status=="ok" %}Восстановлено {{ row.restore_result.verified_tables }} табл. и {{ row.restore_result.verified_files }} файлов{% else %}{{ row.restore_result.error }}{% endif %}</div>{% endif %}</td>
+<td><div class="actions"><form data-endpoint="/api/admin/backups/{{ row.id }}/verify"><button class="btn btn-outline-secondary">Проверить</button>{{ message() }}</form>
+<form data-endpoint="/api/admin/backups/{{ row.id }}/restore"><button class="btn btn-outline-secondary">Восстановить в тестовую БД</button>{{ message() }}</form></div></td></tr>{% endfor %}
+</tbody></table></div>{% else %}{{ empty("Резервных копий пока нет.") }}{% endif %}</section>
+{% endif %}
+{% endblock %}

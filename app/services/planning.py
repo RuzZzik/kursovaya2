@@ -59,6 +59,11 @@ def json_data(data):
 
 
 def current_method(db: Session) -> Method:
+    from app.models.administration import GlobalMethod
+
+    active = db.get(GlobalMethod, 1)
+    if active:
+        return Method.model_validate(db.get(Methodology, active.methodology_id).config)
     rows = db.scalars(select(Category).order_by(Category.code))
     return Method(references={row.code: Reference(monthly_kwh=row.reference_kwh, monthly_maintenance_rub=row.reference_maintenance)
                               for row in rows})

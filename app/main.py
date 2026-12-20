@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.errors import add_handlers
+from app.api.administration import router as administration_router
 from app.api.exports import router as export_router
 from app.api.inventory import router as inventory_router
 from app.api.planning import router as planning_router
@@ -14,6 +15,7 @@ from app.services.auth import SESSION_HOURS, router as auth_router
 from app.services.imports import FILE_MAX
 from app.web.presentation import ROOT, templates
 from app.web.routes import router as web_router
+from app.web.administration import router as web_administration_router
 
 app = FastAPI(title="Планирование утилизации оборудования")
 config = settings()
@@ -27,8 +29,10 @@ app.include_router(auth_router)
 app.include_router(inventory_router)
 app.include_router(planning_router)
 app.include_router(export_router)
+app.include_router(administration_router)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 app.include_router(web_router)
+app.include_router(web_administration_router)
 
 
 @app.middleware("http")

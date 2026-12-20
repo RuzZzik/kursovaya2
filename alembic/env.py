@@ -4,6 +4,7 @@ from app.config import settings
 from app.db import Base, engine_for
 import app.models
 import app.models.planning
+import app.models.administration
 
 
 if context.is_offline_mode():

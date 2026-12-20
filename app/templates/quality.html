@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "components.html" import pill, empty, charts_render, message %}
+{% block title %}Качество и хранение{% endblock %}
+{% block content %}
+<header class="pagehead"><div><h1>Качество и хранение</h1><p>Полнота записей, версии источников, фактический объём и оценка затрат на хранение информации.</p></div>
+{% if user.role == "admin" %}<form data-endpoint="/api/admin/storage/snapshot"><button class="btn btn-primary">Сохранить измерение</button>{{ message() }}</form>{% endif %}</header>
+<div class="kpis">{% for name,number in [('Пользователи',data.users),('Записи оборудования',data.assets),('Версии источников',data.versions),('Неполные записи',data.incomplete),('Повторы файлов',data.duplicate_imports),('Импорты с ошибками',data.rejected_imports),('Неактуальные данные, %',data.dark_pct),('Кандидаты к освобождению, байт',data.releasable_bytes)] %}
+<div class="kpi"><div>{{ name }}</div><strong class="value">{{ number|num(1 if '%' in name else 0) }}</strong></div>{% endfor %}</div>
+<section class="panel"><div class="panel-header"><h2>Оценка хранения</h2><span class="small muted">1 ГБ = 10⁹ байт</span></div>
+<table class="table"><thead><tr><th>Область</th><th>ГБ</th><th>₽/мес</th><th>кВт·ч/мес</th></tr></thead><tbody>
+{% for key,title in [('files_bytes','Управляемые файлы'),('postgres_bytes','База PostgreSQL'),('backups_bytes','Резервные копии'),('releasable','Потенциальное освобождение файлов')] %}
+{% set entry=data.estimates.get(key,{}) %}<tr><td>{{ title }}</td><td>{{ entry.gb|default(none)|num(7) }}</td><td>{{ entry.cost|default(none)|num(6) }}</td><td>{{ entry.energy|default(none)|num(6) }}</td></tr>{% endfor %}</tbody></table>
+<p class="small muted mt-2">Модель хранится отдельно от энергопотребления оборудования. {% if data.setting %}Источник коэффициентов — {{ data.setting.source }}.{% else %}Коэффициенты пока не заданы.{% endif %}</p>
+{% if user.role=="admin" %}<details class="box"><summary>Установить коэффициенты хранения</summary><form class="form-grid" data-endpoint="/api/admin/storage">
+<label>Стоимость, ₽/ГБ в месяц<input class="form-control" type="number" step="any" min="0" name="cost_per_gb_month" value="{{ data.setting.cost_per_gb_month if data.setting else '' }}" required></label>
+<label>Энергия, кВт·ч/ГБ в месяц<input class="form-control" type="number" step="any" min="0" name="kwh_per_gb_month" value="{{ data.setting.kwh_per_gb_month if data.setting else '' }}" required></label>
+<label>Источник<input class="form-control" name="source" placeholder="Учебное моделирование" required></label><div><button class="btn btn-outline-secondary">Сохранить</button>{{ message() }}</div></form></details>{% endif %}</section>
+<section class="panel"><div class="panel-header"><h2>Избыточность и давность</h2><form class="actions" method="get"><label>Неактуальность, дней<input class="form-control" name="age_days" type="number" min="1" value="{{ data.age_days }}"></label><button class="btn btn-outline-secondary">Применить</button></form></div>
+<p class="small muted">Если файл не открывали после загрузки, используется дата импорта. Объём освобождения считается один раз для каждого файла. Зависимые исторические версии защищены.</p>
+{% if files %}<div class="table-responsive"><table class="table"><thead><tr><th>Файл</th><th>Версия</th><th>Причины</th><th>Факт, байт</th><th>Может освободиться, байт</th><th>Действие</th></tr></thead><tbody>
+{% for row in files %}<tr><td>{{ row.name }}</td><td>{{ row.version }}</td><td>
+{% if row.older %}{{ pill("Предыдущая версия") }}{% endif %}{% if row.dark %}{{ pill("Неактуален","warn") }}{% endif %}{% if row.referenced %}{{ pill("Есть зависимости","good") }}{% endif %}{{ pill(row.status) }}</td><td>{{ row.actual_bytes }}</td><td>{{ row.releasable }}</td>
+<td>{% if row.status!="deleted" %}<form class="actions" data-endpoint="/api/sources/{{ row.id }}/download" data-download><button class="btn btn-outline-secondary">Исходник</button>{{ message() }}</form>{% endif %}{% if user.role in ["planner","admin"] and row.status!="deleted" %}<a class="small" href="/lifecycle?source={{ row.id }}">Запрос</a>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><nav class="pager" aria-label="Страницы источников">{% if page_no > 1 %}<a href="?age_days={{ data.age_days }}&page_no={{ page_no-1 }}">Назад</a>{% endif %}<span>Страница {{ page_no }}</span>{% if more %}<a href="?age_days={{ data.age_days }}&page_no={{ page_no+1 }}">Далее</a>{% endif %}</nav>
+{% else %}{{ empty("Управляемые файлы отсутствуют.") }}{% endif %}</section>
+{{ charts_render(charts) }}
+{% endblock %}

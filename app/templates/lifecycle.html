@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "components.html" import pill, empty, message %}
+{% block title %}Жизненный цикл данных{% endblock %}
+{% block content %}
+<header class="pagehead"><div><h1>Жизненный цикл данных</h1><p>Правила хранения, архивирование цифровых записей и подтверждённое удаление.</p></div></header>
+{% if user.role in ['planner','admin'] %}<section class="panel"><h2>Новый запрос</h2><form class="form-grid mt-2" data-endpoint="/api/lifecycle">
+<label>Объект<select class="form-select" name="kind"><option value="asset">Оборудование</option><option value="source"{{ ' selected' if source else '' }}>Источник</option></select></label>
+<label>Идентификатор записи<input class="form-control" type="number" name="object_id" min="1" required value="{{ source or asset or '' }}"></label>
+<label>Действие<select class="form-select" name="action"><option value="archive">Архивировать</option><option value="delete">Удалить</option></select></label>
+<label>Основание<input class="form-control" name="reason" minlength="3" maxlength="1000" required></label><div><button class="btn btn-primary">Отправить запрос</button>{{ message() }}</div>
+</form></section>{% endif %}
+<section class="panel"><h2>Запросы</h2>
+{% if rows %}<div class="table-responsive mt-2"><table class="table"><thead><tr><th>№</th><th>Объект</th><th>Действие</th><th>Основание</th><th>Решение</th></tr></thead><tbody>
+{% for row in rows %}<tr><td>{{ row.id }}</td><td>{{ row.kind|label }} №{{ row.object_id }}</td><td>{{ row.action|label }}</td><td>{{ row.reason }}</td><td>{{ pill(row.status) }}{% if row.comment %}<p class="small">{{ row.comment }}</p>{% endif %}
+{% if row.status=="pending" and user.role=="admin" %}<details><summary>Принять решение</summary><form data-endpoint="/api/admin/lifecycle/{{ row.id }}/decision">
+<label>Результат<select class="form-select" name="approved"><option value="true">Подтвердить</option><option value="false">Отклонить</option></select></label>
+<label class="my-2">Комментарий<input class="form-control" name="comment"></label><button class="btn btn-outline-secondary">Сохранить решение</button>{{ message() }}</form></details>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><nav class="pager" aria-label="Страницы запросов">{% if page_no > 1 %}<a href="?page_no={{ page_no-1 }}">Назад</a>{% endif %}<span>Страница {{ page_no }}</span>{% if more %}<a href="?page_no={{ page_no+1 }}">Далее</a>{% endif %}</nav>
+{% else %}{{ empty("Запросов пока нет.") }}{% endif %}</section>
+{% if user.role == "admin" %}
+<section class="panel"><div class="panel-header"><h2>Политики хранения</h2><form data-endpoint="/api/admin/retention/run"><button class="btn btn-outline-secondary">Выполнить архивирование</button>{{ message() }}</form></div>
+{% for category in ["asset","csv","xlsx"] %}{% set row=rules|selectattr('category','equalto',category)|first|default(none) %}
+<form class="form-grid mb-3" data-method="PUT" data-endpoint="/api/admin/retention">
+<input type="hidden" name="category" value="{{ category }}"><div>{{ category|label }}{% if row and row.enabled %} {{ pill("active") }}{% endif %}</div>
+<label>Архивировать через, дней<input class="form-control" type="number" min="1" name="archive_days" value="{{ row.archive_days if row else 180 }}" required></label>
+<label>Разрешить удаление через, дней<input class="form-control" type="number" min="1" name="delete_days" value="{{ row.delete_days if row else 365 }}" required></label>
+<label><span><input type="checkbox" name="enabled" data-boolean {{ 'checked' if row and row.enabled else '' }}> Действует</span></label>
+<div><button class="btn btn-outline-secondary">Сохранить правило</button>{{ message() }}</div></form>
+{% endfor %}</section>{% endif %}
+{% endblock %}
