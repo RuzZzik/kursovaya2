@@ -1,0 +1,23 @@
+{% macro pill(text, tone=none) %}<span class="pill {{ tone or text|tone }}">{{ text|label }}</span>{% endmacro %}
+{% macro message() %}<div class="form-message" role="status" aria-live="polite"></div>{% endmacro %}
+{% macro download(endpoint, filters=none, label="Выгрузить") %}
+<form class="actions no-print" data-endpoint="{{ endpoint }}" data-mode="export" data-download>
+  {% if filters is not none %}<script type="application/json" class="filter-json">{{ filters|tojson }}</script>{% endif %}
+  <label><span class="visually-hidden">Формат файла</span><select name="format" class="form-select"><option value="xlsx">XLSX</option><option value="csv">CSV</option><option value="json">JSON</option></select></label>
+  <button class="btn btn-outline-secondary">{{ label }}</button>{{ message() }}
+</form>
+{% endmacro %}
+{% macro charts_render(charts) %}
+{% if charts %}<div class="charts">
+  {% for item in charts %}<section class="panel chart-panel"><h3>{{ item.title }}{% if item.unit %} <span class="muted small">· {{ item.unit }}</span>{% endif %}</h3>
+    {% if item.y %}<script type="application/json">{{ item|tojson }}</script><div class="plot" role="img" aria-label="{{ item.title }}"></div>
+    {% else %}<div class="empty">Нет данных для графика</div>{% endif %}
+  </section>{% endfor %}
+</div>{% endif %}
+{% endmacro %}
+{% macro catalog_fields(catalogs, selected) %}
+  {% for key, title in [('department','Подразделение'), ('location','Площадка'), ('category','Категория')] %}
+  <label>{{ title }}<select class="form-select" name="{{ key }}"><option value="">Все</option>{% for code, text in catalogs[key].items() %}
+    <option value="{{ code }}"{{ " selected" if selected.get(key) == code else "" }}>{{ text }}</option>{% endfor %}</select></label>{% endfor %}
+{% endmacro %}
+{% macro empty(text) %}<div class="empty">{{ text }}</div>{% endmacro %}

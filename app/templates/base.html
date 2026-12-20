@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>{% block title %}Планирование утилизации{% endblock %} · ЭкоПарк</title>
+  <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  {% if charts %}<script defer src="/assets-local/plotly.js"></script>{% endif %}
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+{% if user %}
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">ЭП</span><span>ЭкоПарк<br><small>Планирование утилизации</small></span></a>
+    {% macro nav(href, name, prefix=none) %}
+    <a href="{{ href }}"{% if (prefix and request.url.path.startswith(prefix)) or (not prefix and request.url.path == href) %} aria-current="page"{% endif %}>{{ name }}</a>
+    {% endmacro %}
+    <nav aria-label="Разделы проекта">
+      {{ nav("/", "Обзор парка") }}
+      {{ nav("/registry", "Реестр оборудования", "/registry") }}
+      {{ nav("/analysis", "Оценка приоритетов", "/analysis") }}
+      {{ nav("/scenarios", "Сценарии", "/scenarios") }}
+      {{ nav("/plans", "Календарные планы", "/plans") }}
+      {{ nav("/compare", "Сравнение сценариев", "/compare") }}
+      {% if user.role == "approver" %}<a href="/plans?queue_only=true">Очередь согласования</a>{% endif %}
+      <div class="nav-divider"></div>
+      {{ nav("/sources", "Источники данных", "/sources") }}
+      {{ nav("/data-quality", "Качество и хранение") }}
+      {{ nav("/lifecycle", "Жизненный цикл данных") }}
+      {% if user.role in ["approver", "admin"] %}{{ nav("/audit", "Журнал") }}{% endif %}
+      {% if user.role == "admin" %}{{ nav("/admin", "Администрирование", "/admin") }}{% endif %}
+      {{ nav("/method", "Методика") }}{{ nav("/about", "Об авторе") }}
+    </nav>
+    <div class="account">
+      <span><strong>{{ user.username }}</strong><span class="role">{{ user.role|label }}</span></span>
+      <form data-endpoint="/auth/logout" data-redirect="/login"><button>Выйти</button><div class="form-message" role="status"></div></form>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="topline"><span class="mark">Учебная проектная среда</span><span>{{ today() }}</span></div>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% else %}
+{% block guest %}{% endblock %}
+{% endif %}
+</body>
+</html>

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "components.html" import pill, empty, catalog_fields, download %}
+{% block title %}Реестр оборудования{% endblock %}
+{% block content %}
+<header class="pagehead"><div><h1>Реестр оборудования</h1><p>{{ total }} ед. по текущим фильтрам{% if latest %} · оценка №{{ latest }} для совпадающих версий записей{% endif %}</p></div>
+{% if user.role == "planner" %}<div class="actions"><a class="btn btn-outline-secondary" href="/sources">Импорт</a><a class="btn btn-primary" href="/registry/new">Добавить оборудование</a></div>{% endif %}</header>
+<section class="panel"><form method="get">
+<div class="filters">
+<label>Поиск<input class="form-control" name="q" placeholder="Номер, модель, наименование" value="{{ filters.q }}"></label>
+{{ catalog_fields(catalogs, filters.model_dump()) }}
+<label>Статус<select name="status" class="form-select"><option value="">Любой</option>{% for entry in statuses + ['handed_over', 'disposed'] %}<option value="{{ entry }}"{{ " selected" if entry == filters.status else "" }}>{{ entry|label }}</option>{% endfor %}</select></label>
+<label>Состояние<select name="condition" class="form-select"><option value="">Любое</option>{% for entry in conditions %}<option value="{{ entry }}"{{ " selected" if entry == filters.condition else "" }}>{{ entry|label }}</option>{% endfor %}</select></label>
+<label>Сортировка<select name="sort" class="form-select">{% for key,name in [('inventory_number','Инв. номер'),('name','Наименование'),('priority','Приоритет'),('mass_kg','Масса'),('age','Возраст'),('status','Статус'),('updated_at','Обновление')] %}<option value="{{ key }}"{{ " selected" if key == filters.sort else "" }}>{{ name }}</option>{% endfor %}</select></label>
+<div class="actions"><button class="btn btn-primary">Найти</button><a href="/registry" class="small">Сбросить</a></div>
+</div>
+<details class="box"><summary>Возраст, масса, использование и готовность</summary><div class="filters">
+{% for key, title, type in [('age_min','Возраст от, мес.','number'),('age_max','Возраст до, мес.','number'),('mass_min','Масса от, кг','number'),('mass_max','Масса до, кг','number'),('min_priority','Приоритет от','number'),('last_used_from','Использовали с','date'),('last_used_to','Использовали по','date'),('ready_by','Готовность к дате','date')] %}
+<label>{{ title }}<input class="form-control" name="{{ key }}" type="{{ type }}" {% if type=='number' %}min="0" step="any"{% endif %} value="{{ filters|attr(key) if filters|attr(key) is not none else '' }}"></label>{% endfor %}
+<label>Допуск<select class="form-select" name="eligible"><option value="">Любой</option><option value="true"{{ " selected" if filters.eligible is sameas true else "" }}>Допущено</option><option value="false"{{ " selected" if filters.eligible is sameas false else "" }}>Заблокировано</option></select></label>
+<label>Порядок<select class="form-select" name="descending"><option value="false">По возрастанию</option><option value="true"{{ ' selected' if filters.descending else '' }}>По убыванию</option></select></label>
+<label>Архив<select class="form-select" name="archived"><option value="false">Действующие</option><option value="true"{{ ' selected' if filters.archived else '' }}>Архивные</option></select></label>
+</div></details>
+</form></section>
+<section class="panel">
+<div class="panel-header"><h2>Инвентарные записи</h2>{{ download('/api/assets/export', filters_export, "Выгрузить по фильтрам") }}</div>
+{% if items %}<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Номер и наименование</th><th>Категория</th><th>Подразделение</th><th>Статус и состояние</th><th>Возраст, мес.</th><th>Приоритет P</th><th>Готовность</th></tr></thead><tbody>
+{% for row in items %}{% set a = row.asset %}{% set r = row.rating %}
+<tr><td><a href="/registry/{{ a.id }}">{{ a.inventory_number }}</a><div class="small muted">{{ a.name }}</div></td>
+<td>{{ catalogs.category.get(a.category,a.category) }}</td><td>{{ catalogs.department.get(a.department,a.department) }}</td>
+<td>{{ pill(a.status) }}<div class="small">{{ a.condition_state|label }}</div></td>
+<td>{{ r.score.age_months if r and r.score.age_months is not none else "—" }}</td><td>{{ r.score.priority|num(2) if r else "—" }}</td>
+<td>{{ a.earliest_ready_date or "—" }}{% if r %}<div class="small muted">{{ r.recommendation }}</div>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+<div class="pager">{% if filters.page > 1 %}<a class="btn btn-outline-secondary" href="{{ previous }}">Назад</a>{% else %}<span></span>{% endif %}
+<span class="small muted">Страница {{ filters.page }} из {{ pages }}</span>{% if filters.page < pages %}<a class="btn btn-outline-secondary" href="{{ next }}">Далее</a>{% else %}<span></span>{% endif %}</div>
+{% else %}{{ empty("По заданным условиям записи не найдены.") }}{% endif %}</section>
+{% endblock %}

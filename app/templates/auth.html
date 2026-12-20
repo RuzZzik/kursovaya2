@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "components.html" import message %}
+{% block title %}{{ "Регистрация" if register else "Вход" }}{% endblock %}
+{% block guest %}
+<main class="auth-shell">
+  <section class="auth-intro">
+    <a href="/" class="brand"><span class="brand-mark" aria-hidden="true">ЭП</span>ЭкоПарк</a>
+    <h1>Планирование утилизации оборудования</h1>
+    <p>Оценка состояния парка, календарь передачи и контроль исполнения.</p>
+  </section>
+  <section class="panel auth-panel"><h2>{{ "Создать аккаунт" if register else "Войти в систему" }}</h2>
+    <form data-endpoint="{{ '/auth/register' if register else '/auth/login' }}" data-redirect="{{ '/login' if register else '/' }}">
+      <label>Имя пользователя<input class="form-control" name="username" autocomplete="username" required maxlength="50"></label>
+      {% if register %}<label>Электронная почта<input type="email" name="email" class="form-control" autocomplete="email" required></label>{% endif %}
+      <label>Пароль<input class="form-control" type="password" name="password" autocomplete="{{ 'new-password' if register else 'current-password' }}" required maxlength="256"></label>
+      <button class="btn btn-primary">{{ "Создать аккаунт" if register else "Войти" }}</button>{{ message() }}
+    </form>
+    <p class="small">{% if register %}Аккаунт получает роль планировщика. <a href="/login">Войти</a>{% else %}<a href="/register">Зарегистрироваться как планировщик</a>{% endif %}</p>
+  </section>
+</main>
+{% endblock %}

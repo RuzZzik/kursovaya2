@@ -1,20 +1,21 @@
-from pathlib import Path
 from secrets import token_urlsafe
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.errors import add_handlers
+from app.api.exports import router as export_router
 from app.api.inventory import router as inventory_router
 from app.api.planning import router as planning_router
 from app.config import settings
 from app.services.auth import SESSION_HOURS, router as auth_router
 from app.services.imports import FILE_MAX
+from app.web.presentation import ROOT, templates
+from app.web.routes import router as web_router
 
 app = FastAPI(title="Планирование утилизации оборудования")
-templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 config = settings()
 if config.app_env != "local" and len(config.secret_key) < 32:
     raise RuntimeError("Укажите отдельный SECRET_KEY длиной не менее 32 символов.")
@@ -25,6 +26,9 @@ add_handlers(app, templates)
 app.include_router(auth_router)
 app.include_router(inventory_router)
 app.include_router(planning_router)
+app.include_router(export_router)
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+app.include_router(web_router)
 
 
 @app.middleware("http")
@@ -49,6 +53,3 @@ def health():
     return {"status": "ok"}
 
 
-@app.get("/")
-def index(request: Request):
-    return templates.TemplateResponse(request, "index.html")

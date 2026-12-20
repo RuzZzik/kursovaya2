@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "components.html" import pill, message, charts_render, download, empty %}
+{% macro event_form(item, action, title) %}
+<details><summary>{{ title }}</summary><form class="event-form" data-endpoint="/api/plan-items/{{ item.id }}/{{ action }}">
+<label>Фактическая дата<input class="form-control" type="date" name="event_date" value="{{ today() }}" required></label>
+{% if action in ["prepare","handover","completion-request"] %}<label>Номер документа / ссылка<input class="form-control" name="evidence_ref" required maxlength="250"></label>{% endif %}
+{% if action=="prepare" %}<label><span><input type="checkbox" name="writeoff_confirmed" required> Списание подтверждено</span></label><label>Подтверждение подготовки носителя<input class="form-control" name="sanitization_ref" maxlength="250"></label>{% endif %}
+{% if action=="completion-request" %}<label>Фактические расходы, ₽<input class="form-control" type="number" name="actual_cost" min="0" step=".01" required></label>{% endif %}
+<label>Комментарий<input class="form-control" name="comment" maxlength="1000"{{ ' required' if action in ['defer','cancel-item','reject-completion'] else '' }}></label>
+<button class="btn btn-outline-secondary">{{ title }}</button>{{ message() }}</form></details>
+{% endmacro %}
+{% block title %}{{ run.title }}{% endblock %}
+{% block content %}
+<header class="pagehead"><div><a class="small" href="/scenarios/{{ run.scenario_id }}">← Сценарий №{{ run.scenario_id }}</a><h1>{{ run.title }}</h1><p>Расчёт №{{ run.id }} · {{ run.algorithm|label }} · снимок №{{ scenario.assessment_id }} · {{ scenario.config.as_of }} · {{ scenario.config.horizon }} мес.</p></div>
+<div class="actions">{{ pill(run.status) }}{{ pill(run.solver_status or run.job_state) }}{% if print_view %}<button class="btn btn-outline-secondary" data-print>Печать</button>{% else %}<a href="?print_view=true" class="btn btn-outline-secondary">Печатный отчёт</a>{% endif %}</div></header>
+{% if run.job_state in ["queued","running"] %}<section class="panel"><h2>Ход расчёта</h2><progress max="100" value="{{ job_progress or 0 }}" data-poll="/api/runs/{{ run.id }}" aria-label="Ход расчёта"></progress><p class="muted small">{{ run.job_state|label }}. Страница обновится после получения результата.</p></section>{% endif %}
+{% if run.messages %}<div class="notice">{% for msg in run.messages %}<div>{{ msg }}</div>{% endfor %}</div>{% endif %}
+{% if run.metrics.get("count") is not none %}
+<div class="kpis">{% for key in ["count","mass_kg","cost_rub","z","energy_saved_kwh","net_rub"] %}<div class="kpi{{ ' focus' if key in ['z','count'] else '' }}"><div>{{ metric_labels[key] }}</div>
+<strong class="value">{{ run.metrics[key]|num(0 if key=="count" else 2) }} <small>{{ units[key] }}</small></strong></div>{% endfor %}</div>
+{% endif %}
+{% if not print_view %}
+<section class="panel no-print"><div class="panel-header"><h2>Согласование и документы</h2>{{ download('/api/runs/'~run.id~'/export',label="Выгрузить весь снимок") }}{{ download('/api/runs/'~run.id~'/fact/export',label="Выгрузить план-факт") }}</div>
+<div class="actions">
+{% if user.role == "planner" and user.id == run.actor_id and run.status == "calculated" and items %}
+<form data-endpoint="/api/runs/{{ run.id }}/submit"><button class="btn btn-primary">Подать на согласование</button>{{ message() }}</form>{% endif %}
+{% if user.role == "approver" and run.status == "submitted" %}
+<form data-endpoint="/api/runs/{{ run.id }}/approve"><button class="btn btn-primary">Утвердить план</button>{{ message() }}</form>
+<form class="actions" data-endpoint="/api/runs/{{ run.id }}/return"><input class="form-control" name="comment" aria-label="Причина возврата" placeholder="Причина возврата" required><button class="btn btn-outline-secondary">Вернуть</button>{{ message() }}</form>{% endif %}
+{% if user.role == "planner" and user.id==run.actor_id and run.status in ["calculated","returned","approved","in_execution","cancelled"] %}
+<a class="btn btn-outline-secondary" href="/scenarios?revise={{ run.id }}">Создать ревизию</a>{% endif %}
+{% if user.role=="planner" and user.id==run.actor_id and (run.status in ["approved","in_execution"] or run.job_state in ["queued","running"]) %}
+<form class="actions" data-endpoint="/api/runs/{{ run.id }}/cancel"><input class="form-control" name="comment" aria-label="Причина отмены" placeholder="Причина отмены" required><button class="btn btn-outline-secondary">Отменить</button>{{ message() }}</form>{% endif %}
+</div>
+{% if decisions %}<details class="box"><summary>История согласования</summary><ul class="timeline">{% for entry in decisions %}<li>{{ entry.date[:10] }} · {{ entry.decision|label }} · сотрудник №{{ entry.actor_id }}{% if entry.comment %} · {{ entry.comment }}{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+</section>{% endif %}
+<section class="panel"><div class="panel-header"><h2>Помесячный календарь</h2><span class="small muted">Последний день месяца · учебные расходы</span></div>
+{% if run.metrics.months %}
+<div class="table-responsive"><table class="table"><thead><tr><th>Месяц</th><th>Позиций</th><th>Масса, кг</th><th>Затраты, ₽</th><th>Bₜ, балл</th><th>Экономия с начала, кВт·ч</th><th>Загрузка ограничений</th></tr></thead><tbody>
+{% for row in run.metrics.months %}<tr><td>{{ row.month[:7] }}</td><td>{{ row.count }}</td><td>{{ row.mass_kg|num(2) }}</td><td>{{ row.cost_rub|num(2) }}</td><td>{{ row.b|num(2) }}</td><td>{{ row.cumulative_kwh_saved|num(2) }}</td><td>
+{% if row.limits %}<details><summary>Посмотреть загрузку</summary><ul class="small mb-0">{% for limit in row.limits %}<li>{{ limit.resource|label }}{% if limit.scope is not none %} · {{ limit.scope }}{% endif %} · {{ limit.used }}{% if limit.reserved %} + {{ limit.reserved }} резерв{% endif %} / {{ limit.limit }} {{ limit.unit }}</li>{% endfor %}</ul></details>{% else %}Без заданных лимитов{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}{{ empty("Календарь появится после расчёта допустимого плана.") }}{% endif %}</section>
+<section class="panel"><div class="panel-header"><h2>Позиции и исполнение</h2><div class="actions no-print"><a href="?group=month">По месяцу</a><a href="?group=department">По подразделению</a><a href="?group=contractor">По исполнителю</a></div></div>
+{% if fact.handed %}<div class="hero-strip"><span>Передано {{ fact.handed }} ед. / {{ fact.mass_handed_kg|num(2) }} кг · завершено {{ fact.completed }} · просрочено {{ fact.late_count }}</span><span>Известные фактические расходы {{ fact.actual_known_rub|num(2) }} ₽{% if fact.actual_partial %} · частичные данные{% endif %}</span></div>{% endif %}
+{% if items %}{% set facts = fact["items"] %}<div class="table-responsive"><table class="table"><thead><tr><th>Оборудование</th><th>Передача</th><th>Исполнитель</th><th>P</th><th>кг</th><th>План, ₽</th><th>Факт, ₽</th><th>Состояние</th>{% if not print_view %}<th>Действие</th>{% endif %}</tr></thead><tbody>
+{% for row in items %}{% set matching = facts|selectattr('id','equalto',row.id)|first %}<tr><td><a href="/registry/{{ row.asset_id }}">{{ row.inventory_number }}</a><div class="small muted">{{ catalogs.department.get(row.department,row.department) }}</div></td>
+<td>{{ row.planned_date }}{% if matching.handed_at %}<div class="small">Факт {{ matching.handed_at }}</div>{% endif %}</td><td>{{ providers.get(row.contractor_id,row.contractor_id) }}</td><td>{{ row.priority|num(2) }}</td><td>{{ row.mass_kg|num(2) }}</td><td>{{ row.cost_rub|num(2) }}</td>
+<td>{{ matching.actual_cost|num(2) }}{% if matching.difference is not none %}<div class="small">Δ {{ matching.difference|num(2) }}</div>{% endif %}</td>
+<td>{{ pill(row.status) }}{% if matching.late_days %}<div class="small text-danger">{{ matching.late_days }} дн. просрочки</div>{% endif %}</td>
+{% if not print_view %}<td>
+{% if user.role=="planner" and run.status in ["approved","in_execution","cancelled"] %}
+{% if row.status=="planned" %}{{ event_form(row,"prepare","Записать подготовку") }}{{ event_form(row,"defer","Отложить позицию") }}
+{% elif row.status=="prepared" %}{{ event_form(row,"handover","Зафиксировать передачу") }}{{ event_form(row,"defer","Отложить позицию") }}
+{% elif row.status=="handed_over" %}{{ event_form(row,"completion-request","Передать подтверждение") }}{% endif %}
+{% elif user.role=="approver" and row.status=="completion_pending" %}{{ event_form(row,"confirm-completion","Подтвердить завершение") }}{{ event_form(row,"reject-completion","Отклонить") }}{% endif %}
+{% if row.events %}<details><summary>События · {{ row.events|length }}</summary><ul class="timeline small">{% for event in row.events %}<li>{{ event.date }} · {{ event.transition|label }} · {{ event.evidence }} {{ event.comment }}</li>{% endfor %}</ul></details>{% endif %}</td>{% endif %}
+</tr>{% endfor %}</tbody></table></div>
+{% if not print_view %}<nav class="pager" aria-label="Страницы плана">{% if page_no>1 %}<a href="?group={{ group }}&page_no={{ page_no-1 }}">Назад</a>{% endif %}<span>Страница {{ page_no }}</span>{% if more %}<a href="?group={{ group }}&page_no={{ page_no+1 }}">Далее</a>{% endif %}</nav>{% endif %}
+{% else %}{{ empty("Позиции отсутствуют. Уточните допуск, готовность и лимиты сценария.") }}{% endif %}
+{% if run.metrics.not_selected %}<details class="box"><summary>Не включены в план · {{ run.metrics.not_selected|length }}</summary><ul class="timeline">{% for row in run.metrics.not_selected %}
+<li><a href="/registry/{{ row.asset_id }}">Объект №{{ row.asset_id }}</a> · {{ row.reason }}</li>{% endfor %}</ul><p class="small muted">Для оценки влияния других ресурсов требуется пересчёт.</p></details>{% endif %}</section>
+{% if not print_view %}{{ charts_render(charts) }}{% endif %}
+{% endblock %}

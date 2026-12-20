@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "components.html" import pill, empty %}
+{% block title %}Календарные планы{% endblock %}
+{% block content %}
+<header class="pagehead"><div><h1>{{ "На согласовании" if queue_only else "Календарные планы" }}</h1><p>Сохранённые результаты, согласование и ход исполнения.</p></div><a href="/scenarios" class="btn btn-outline-secondary">Открыть сценарии</a></header>
+<section class="panel">
+{% if runs %}<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Расчёт</th><th>Алгоритм</th><th>Очередь</th><th>Состояние плана</th><th>Z, балл-мес.</th><th>Масса, кг</th><th>Затраты, ₽</th></tr></thead><tbody>
+{% for row in runs %}<tr><td><a href="/plans/{{ row.id }}">{{ row.title }}</a><div class="muted small">Расчёт №{{ row.id }}</div></td><td>{{ row.algorithm|label }}</td><td>{{ pill(row.solver_status or row.job_state) }}</td><td>{{ pill(row.status) }}</td>
+<td>{{ row.metrics.z|default(none)|num(2) }}</td><td>{{ row.metrics.mass_kg|default(none)|num(2) }}</td><td>{{ row.metrics.cost_rub|default(none)|num(2) }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}{{ empty("В этом списке пока нет расчётов.") }}{% endif %}
+</section>
+{% endblock %}

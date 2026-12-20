@@ -197,9 +197,27 @@ def asset_query(filters: AssetFilters, as_of: date):
 
 
 def list_assets(db: Session, filters: AssetFilters, as_of: date | None = None) -> tuple[list[AssetRow], int]:
-    query = asset_query(filters, as_of or date.today())
+    query, _ = filtered_query(db, filters, as_of)
     total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
     return list(db.scalars(query.offset((filters.page - 1) * filters.page_size).limit(filters.page_size))), total
+
+
+def filtered_query(db: Session, filters: AssetFilters, as_of: date | None = None):
+    from app.models.planning import AssessmentRun, AssetAssessment
+
+    snapshot = db.scalar(select(AssessmentRun.id).order_by(AssessmentRun.id.desc()).limit(1))
+    query = asset_query(filters, as_of or date.today())
+    if filters.min_priority is not None or filters.eligible is not None or filters.sort == "priority":
+        query = query.outerjoin(AssetAssessment, (AssetAssessment.assessment_id == snapshot)
+                                & (AssetAssessment.asset_id == AssetRow.id) & (AssetAssessment.asset_version == AssetRow.version_no))
+        if filters.min_priority is not None:
+            query = query.where(AssetAssessment.priority >= filters.min_priority)
+        if filters.eligible is not None:
+            query = query.where(AssetAssessment.eligible.is_(filters.eligible))
+        if filters.sort == "priority":
+            priority = AssetAssessment.priority.desc() if filters.descending else AssetAssessment.priority.asc()
+            query = query.order_by(None).order_by(priority.nulls_last(), AssetRow.inventory_number)
+    return query, snapshot
 
 
 def card(db: Session, asset_id: int) -> dict:

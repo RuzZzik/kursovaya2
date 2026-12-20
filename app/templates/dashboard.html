@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "components.html" import catalog_fields, charts_render, empty %}
+{% block title %}Обзор парка{% endblock %}
+{% block content %}
+<header class="pagehead"><div><h1>Обзор парка</h1><p>Состояние оборудования, кандидаты на вывод и прогноз выбранного плана.</p></div>
+ {% if user.role == "planner" %}<a class="btn btn-primary" href="/analysis">Оценить парк</a>{% endif %}</header>
+<section class="panel">
+<form class="filters" method="get">
+ <label>Снимок и дата оценки<select name="assessment" class="form-select"><option value="">Последний снимок</option>{% for row in assessments %}
+ <option value="{{ row.id }}"{% if assessment and row.id == assessment.id %} selected{% endif %}>{{ row.as_of }} · №{{ row.id }}</option>{% endfor %}</select></label>
+ {{ catalog_fields(catalogs, scope) }}
+ <label>Календарный план<select name="selected" class="form-select"><option value="">Без выбора</option>{% for row in runs %}
+ <option value="{{ row.id }}"{% if run and run.id == row.id %} selected{% endif %}>№{{ row.id }} · {{ row.algorithm|label }}</option>{% endfor %}</select></label>
+ <div class="actions"><button class="btn btn-outline-secondary">Применить</button><a href="/" class="small">Сбросить</a></div>
+</form>
+</section>
+{% if assessment %}
+<div class="hero-strip"><span>Снимок №{{ assessment.id }} · {{ assessment.as_of }}{% if assessment.filters.values()|select|list %} · ограниченная выборка{% else %} · весь парк{% endif %}</span><span>{% if scope %}На графиках выборки {{ visible }} ед. Карточки используют весь снимок.{% else %}Покрытие индекса {{ ((metrics.priority_coverage|float) * 100)|num if metrics.priority_coverage is not none else "—" }}%{% endif %}</span></div>
+{% endif %}
+{% set plan = run.metrics if run else {} %}
+<div class="kpis">
+{% for caption, value, unit, hint in [
+ ("Единиц оборудования", metrics.get("n0",active_count), "ед.", "На дату оценки" if assessment else "Текущий реестр"),
+ ("Допущено к планированию", metrics.get("eligible"), "ед.", "После проверки готовности"),
+ ("Заблокировано", metrics.get("blocked"), "ед.", "Уточнить в рейтинге"),
+ ("Потребность в выводе B₀", metrics.get("b0"), "балла", ("Полная оценка" if metrics.get("b_complete") else "Неполная оценка") if assessment else "Нужна оценка"),
+ ("Энергопотребление", metrics.get("energy_kwh"), "кВт·ч/мес", "Оценка на дату снимка"),
+ ("Масса к передаче", plan.get("mass_kg"), "кг", "План №" ~ run.id if run else "Выберите расчёт"),
+ ("Ожидаемые затраты", plan.get("cost_rub"), "₽", ("Бюджет " ~ (plan.budget_rub|num(0)) ~ " ₽") if plan and plan.budget_rub is not none else "По выбранному плану"),
+ ("Прямой эффект", plan.get("net_rub"), "₽", "Без учёта замены")
+] %}
+<div class="kpi{{ ' focus' if loop.index == 2 or loop.index == 4 else '' }}"><div>{{ caption }}</div>
+<strong class="value">{{ value|num(0 if unit=="ед." else 1) }} <small>{{ unit }}</small></strong><div class="caption">{{ hint }}</div></div>
+{% endfor %}
+</div>
+{% if metrics and metrics.get("n0") %}
+<section class="panel"><div class="definitions">
+ <div><dt>Сверх срока</dt><dd>{{ (metrics.overdue_share|float*100)|num }}%</dd></div>
+ <div><dt>Простаивают</dt><dd>{{ (metrics.idle_share|float*100)|num }}%</dd></div>
+ <div><dt>Неработоспособны</dt><dd>{{ (metrics.failed_share|float*100)|num }}%</dd></div>
+ <div><dt>Неизвестное состояние</dt><dd>{{ (metrics.unknown_share|float*100)|num }}%</dd></div>
+ <div><dt>Расходы на электричество</dt><dd>{{ metrics.electricity_rub|num(2) }} ₽/мес</dd></div>
+ <div><dt>Обслуживание</dt><dd>{{ metrics.maintenance_rub|num(2) }} ₽/мес</dd></div>
+ <div><dt>Объекты с носителями</dt><dd>{{ metrics.data_bearing }} ед.</dd></div>
+ <div><dt>Покрытие оценкой энергии</dt><dd>{{ (metrics.energy_coverage|float*100)|num }}%</dd></div>
+</div><small class="muted">Доли оборудования берутся от {{ metrics.n0 }} активных единиц исходного снимка.</small></section>
+{% endif %}
+{% if charts %}{{ charts_render(charts) }}{% else %}{{ empty("Сохраните первый снимок оценки, чтобы построить графики.") }}{% endif %}
+{% endblock %}

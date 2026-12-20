@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "components.html" import pill, message, empty %}
+{% block title %}Сценарии{% endblock %}
+{% block content %}
+<header class="pagehead"><div><h1>{{ scenario.title if scenario else "Сценарии" }}</h1><p>{% if scenario %}Ревизия {{ scenario.version }} · снимок №{{ scenario.assessment_id }} · {{ scenario.config.horizon }} мес.{% else %}Горизонт, ресурсы, подрядчики и обязательные позиции.{% endif %}</p></div>{% if scenario %}<a href="/scenarios" class="btn btn-outline-secondary">Все сценарии</a>{% endif %}</header>
+{% if scenario %}
+<div class="kpis">{% for name,value in [('В снимке',scenario.preview.n0),('Допущено',scenario.preview.eligible),('Есть назначение',scenario.preview.assignable),('Бюджет, ₽',scenario.config.total_budget_rub)] %}
+<div class="kpi"><div>{{ name }}</div><strong class="value">{{ value|num(0) if value is not none else "Без лимита" }}</strong></div>{% endfor %}</div>
+<section class="panel"><div class="panel-header"><h2>Запустить расчёт</h2></div><p class="muted">Оба алгоритма используют один снимок реестра, одинаковые тарифы и ограничения.</p>
+{% if user.role=="planner" and scenario.actor_id==user.id %}
+<div class="actions">{% for methods,label in [('greedy,milp','Рассчитать оба варианта'), ('greedy','Жадный метод'),('milp','Оптимизация')] %}
+<form data-endpoint="/api/scenarios/{{ scenario.id }}/runs" data-mode="run" data-algorithms="{{ methods }}" data-redirect="/plans/{id}">
+<button class="btn {{ 'btn-primary' if loop.first else 'btn-outline-secondary' }}">{{ label }}</button>
+<label class="mt-1 small"><span><input type="checkbox" name="retry" data-boolean> Повторить неудачную попытку</span></label>{{ message() }}</form>{% endfor %}</div>{% endif %}
+<details class="box"><summary>Блокировки, лимиты и версии</summary>
+<ul>{% for reason,count in scenario.preview.blocking_reasons.items() %}<li>{{ count }} · {{ reason }}</li>{% endfor %}</ul>
+<dl class="definitions"><div><dt>Планирование с</dt><dd>{{ scenario.config.start_month }}</dd></div><div><dt>Порог индекса</dt><dd>{{ scenario.snapshots.method.threshold }}</dd></div><div><dt>Резервирования в базе сравнения</dt><dd>{{ scenario.snapshots.reservations|length }}</dd></div></dl>
+{% for month,limits in scenario.config.monthly.items() %}<p>{{ month[:7] }} · бюджет {{ limits.budget_rub|num(0) }} ₽ · {{ limits.units if limits.units is not none else "—" }} шт. · {{ limits.mass_kg|num }} кг</p>{% endfor %}
+</details></section>
+<section class="panel"><h2>Запуски этого сценария</h2>{% if runs %}
+<div class="table-responsive mt-2"><table class="table"><thead><tr><th>Расчёт</th><th>Алгоритм</th><th>Очередь</th><th>Решение</th></tr></thead><tbody>
+{% for run in runs %}<tr><td><a href="/plans/{{ run.id }}">№{{ run.id }}</a></td><td>{{ run.algorithm|label }}</td><td>{{ pill(run.job_state) }}</td><td>{{ pill(run.solver_status or run.status) }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}{{ empty("Расчётов пока нет.") }}{% endif %}</section>
+{% else %}
+{% if user.role=="planner" and selected %}
+<section class="panel"><div class="panel-header"><h2>{{ "Новая ревизия" if revise else "Новый сценарий" }}</h2><a href="/analysis">К оценкам</a></div>
+{% if not revise %}
+<form method="get" class="actions mb-3"><label>Исходный снимок<select class="form-select" name="assessment">{% for source in assessments %}
+<option value="{{ source.id }}"{{ ' selected' if source.id==selected.id else '' }}>{{ source.as_of }} · №{{ source.id }}</option>{% endfor %}</select></label><button class="btn btn-outline-secondary">Выбрать</button></form>
+{% endif %}
+<form data-endpoint="{{ '/api/runs/'~revise~'/revise' if revise else '/api/scenarios' }}" data-mode="scenario" {{ 'data-revise' if revise else '' }} data-redirect="/scenarios/{id}">
+{% if original %}<script class="default-json" type="application/json">{{ original.config|tojson }}</script>{% endif %}
+<input type="hidden" name="assessment_id" value="{{ selected.id }}"><input type="hidden" name="as_of" value="{{ selected.as_of }}">
+<div class="form-grid"><label>Название<input class="form-control" name="title" placeholder="Например, базовый бюджет" value="{{ 'Ревизия · ' ~ original.title if original else '' }}" required maxlength="160"></label>
+<label>Начало горизонта<input class="form-control" type="date" name="start_month" value="{{ original.config.start_month if original else (selected.as_of|string)[:7] ~ '-01' }}" required></label>
+<label>Горизонт, мес.<input class="form-control" type="number" name="horizon" min="1" max="12" value="{{ original.config.horizon if original else 6 }}" required></label>
+<label>Общий бюджет, ₽<input class="form-control" type="number" name="total_budget_rub" min="0" step=".01" value="{{ original.config.total_budget_rub if original and original.config.total_budget_rub is not none else '' }}" placeholder="Без ограничения"></label>
+<label>Предел кандидатов<input class="form-control" type="number" name="candidate_limit" min="1" max="5000" value="{{ original.config.candidate_limit if original else 500 }}"></label></div>
+<div class="checkline mt-2">{% for provider in contractors %}<label><input type="checkbox" data-contractor value="{{ provider.id }}"{{ ' checked' if provider.active else '' }}>{{ provider.name }}</label>{% else %}<span class="muted">Исполнители отсутствуют. Их добавляет администратор.</span>{% endfor %}</div>
+<details class="box"><summary>Помесячные ресурсы и таймауты</summary><p class="small muted">Пустое поле оставляет ресурс без ограничения. Нулевое значение запрещает расход или передачу.</p>
+<table class="table compact"><thead><tr><th>Месяц</th><th>Бюджет, ₽</th><th>Количество, шт.</th><th>Масса, кг</th></tr></thead><tbody data-calendar></tbody></table>
+<template data-month-template><tr><th scope="row"></th>
+{% for key,name,step in [('budget_rub','Бюджет','.01'),('units','Количество','1'),('mass_kg','Масса','.001')] %}<td><input class="form-control" type="number" min="0" step="{{ step }}" data-limit="{{ key }}" data-title="{{ name }}" placeholder="Без ограничения"></td>{% endfor %}</tr></template>
+<div class="form-grid mt-2"><label>Первый этап CBC, с<input class="form-control" name="seconds" type="number" min="1" max="300" value="60"></label>
+<label>Поиск минимальной стоимости, с<input class="form-control" name="secondary_seconds" type="number" min="1" max="120" value="30"></label></div>
+<label class="mt-2">Лимиты подразделений и исполнителей, JSON по месяцам
+<textarea class="form-control" data-custom-limits rows="2" placeholder='{"2026-01-01":{"departments":{"it":2},"contractors":{"1":{"units":3,"mass_kg":90}}}}'></textarea></label>
+</details>
+<details class="box"><summary>Обязательные позиции и сроки</summary><p class="small muted">Для позиции нужно указать основание обязательного вывода в карточке оборудования.</p><div data-mandatory-list></div>
+<template data-mandatory-template><div class="form-grid my-2" data-mandatory><label>Оборудование<select class="form-select"><option value="">Выберите</option>{% for a in eligible %}<option value="{{ a.id }}">{{ a.inventory_number }} · {{ a.name }}</option>{% endfor %}</select></label><label>Крайняя дата<input type="date" class="form-control"></label></div></template>
+<button class="btn btn-outline-secondary" type="button" data-add-mandatory>Добавить обязательную позицию</button></details>
+<button class="btn btn-primary">Сохранить сценарий</button>{{ message() }}</form></section>
+{% elif not selected %}<div class="notice">Для сценария требуется <a href="/analysis">снимок оценки</a>.</div>{% endif %}
+<section class="panel"><div class="panel-header"><h2>Сохранённые сценарии</h2></div>{% if scenarios %}<table class="table"><thead><tr><th>Наименование</th><th>Снимок</th><th>Начало</th><th>Горизонт</th><th>Ревизия</th></tr></thead><tbody>
+{% for row in scenarios %}<tr><td><a href="/scenarios/{{ row.id }}">{{ row.title }}</a></td><td>№{{ row.assessment_id }}</td><td>{{ row.start_month }}</td><td>{{ row.horizon }} мес.</td><td>{{ row.version_no }}</td></tr>{% endfor %}</tbody></table>
+{% else %}{{ empty("Сохранённых сценариев пока нет.") }}{% endif %}</section>
+{% endif %}
+{% endblock %}

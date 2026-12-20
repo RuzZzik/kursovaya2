@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "components.html" import empty, pill %}
+{% block title %}Журнал{% endblock %}
+{% block content %}
+<header class="pagehead"><div><h1>Журнал действий</h1><p>Кто изменил данные, запустил расчёт или принял решение.</p></div></header>
+<section class="panel">
+{% if rows %}<div class="table-responsive"><table class="table"><thead><tr><th>Время (UTC)</th><th>Пользователь</th><th>Действие</th><th>Объект</th><th>Результат</th><th>Описание</th></tr></thead><tbody>
+{% for row in rows %}<tr><td>{{ row.created_at.isoformat()[:19]|replace('T',' ') }}</td><td>{{ row.actor_id or "Система" }}</td><td>{{ row.action|label }}</td><td>{{ row.entity_type|label }} {{ row.entity_id }}</td><td>{{ pill(row.result) }}</td><td class="small">{% for key,value in row.details.items() %}{{ key }} · {{ value }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endfor %}
+</tbody></table></div><nav class="pager" aria-label="Страницы журнала">{% if page_no > 1 %}<a href="?page_no={{ page_no-1 }}">Назад</a>{% endif %}<span>Страница {{ page_no }}</span>{% if more %}<a href="?page_no={{ page_no+1 }}">Далее</a>{% endif %}</nav>
+{% else %}{{ empty("Действия пока не зарегистрированы.") }}{% endif %}</section>
+{% endblock %}

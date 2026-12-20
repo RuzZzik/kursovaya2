@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "components.html" import pill, empty, download %}
+{% block title %}Сравнение сценариев{% endblock %}
+{% block content %}
+<header class="pagehead"><div><h1>Сравнение сценариев</h1><p>Затраты, календарь и эффект двух сохранённых расчётов.</p></div></header>
+<section class="panel"><form class="filters" method="get">
+{% for key,title,current in [('left','Первый расчёт',selected_left),('right','Второй расчёт',selected_right)] %}<label>{{ title }}<select class="form-select" name="{{ key }}" required>
+<option value="">Выберите расчёт</option>{% for row,name in runs %}<option value="{{ row.id }}"{{ ' selected' if current==row.id else '' }}>№{{ row.id }} · {{ name }} · {{ row.algorithm|label }}</option>{% endfor %}</select></label>{% endfor %}
+<div class="actions"><button class="btn btn-primary">Сравнить</button></div></form></section>
+{% if report %}
+{% if not report.compatible %}<div class="notice">База расчёта различается. Проверьте снимок, методику, горизонт, исполнителей и резервирования. Разности отключены.</div>{% endif %}
+{% if not report.both_feasible %}<div class="notice">У одного из расчётов нет реализуемого плана. Его показатели отсутствуют.</div>{% endif %}
+<section class="panel"><div class="panel-header"><h2>Показатели двух планов</h2>{{ download('/api/comparisons/export?left='~selected_left~'&right='~selected_right) }}</div>
+<div class="table-responsive"><table class="table"><thead><tr><th>Показатель</th><th><a href="/plans/{{ report.left.id }}">№{{ report.left.id }} · {{ report.left.algorithm|label }}</a></th><th><a href="/plans/{{ report.right.id }}">№{{ report.right.id }} · {{ report.right.algorithm|label }}</a></th><th>Второй − первый</th></tr></thead><tbody>
+{% for row in report.rows %}<tr><td>{{ metric_labels.get(row.key,row.key) }} · {{ units.get(row.key,"") }}</td><td>{{ row.left|num(2) }}</td><td>{{ row.right|num(2) }}</td><td>{{ row.difference|num(2) }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% for run,scenario in [(report.left,report.left_scenario),(report.right,report.right_scenario)] %}
+<section class="panel"><div class="panel-header"><h2>Расчёт №{{ run.id }} · {{ run.title }}</h2>{{ pill(run.solver_status or run.job_state) }}</div>
+<p class="small muted">Снимок №{{ scenario.assessment_id }} · {{ scenario.config.as_of }} · {{ scenario.config.horizon }} мес. · Весовые коэффициенты {{ scenario.snapshots.method.weights|join(", ") }} · Бюджет {{ scenario.config.total_budget_rub|num(0) }} ₽ · Время {{ run.runtime_seconds|num(3) }} с</p>
+{% if run.metrics.months %}<div class="table-responsive"><table class="table compact"><thead><tr><th>Месяц</th><th>Позиций</th><th>Масса, кг</th><th>Затраты, ₽</th><th>Bₜ</th><th>Экономия, кВт·ч</th></tr></thead><tbody>
+{% for row in run.metrics.months %}<tr><td>{{ row.month[:7] }}</td><td>{{ row.count }}</td><td>{{ row.mass_kg|num(2) }}</td><td>{{ row.cost_rub|num(2) }}</td><td>{{ row.b|num(2) }}</td><td>{{ row.cumulative_kwh_saved|num(2) }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</section>{% endfor %}
+{% else %}{{ empty("Выберите два расчёта. Для первого сравнения запустите оба метода на одном сценарии.") }}{% endif %}
+{% endblock %}

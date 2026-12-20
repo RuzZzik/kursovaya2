@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "components.html" import pill, message, catalog_fields, download, empty %}
+{% block title %}Оценка приоритетов{% endblock %}
+{% block content %}
+<header class="pagehead"><div><h1>Оценка приоритетов</h1><p>Индекс P, рекомендации и причины допуска по сохранённому снимку.</p></div>
+{% if assessment and user.role=="planner" %}<a class="btn btn-primary" href="/scenarios?assessment={{ assessment.id }}">Создать сценарий</a>{% endif %}</header>
+{% if user.role=="planner" %}<section class="panel"><div class="panel-header"><h2>Новый снимок</h2><a href="/method" class="small">Формулы и шкала</a></div>
+<form data-endpoint="/api/assessments" data-mode="assessment" data-redirect="/analysis?selected={id}">
+<script type="application/json" class="default-json">{{ method|tojson }}</script>
+<div class="form-grid"><label>Дата оценки<input class="form-control" type="date" name="as_of" value="{{ assessment.as_of if assessment else today() }}" required></label>
+{{ catalog_fields(catalogs, {}) }}
+<label>Порог кандидата, балл<input class="form-control" name="threshold" type="number" step=".01" min="0" max="100" value="{{ method.threshold }}" required></label>
+<label>Тариф, ₽/кВт·ч<input class="form-control" name="tariff" type="number" step=".01" min="0" value="{{ method.tariff }}" required></label></div>
+<details class="box"><summary>Веса и нормы по категориям</summary>
+<div class="form-grid">{% for name in ['Возраст','Состояние','Простой','Энергия','Обслуживание'] %}<label>Вес · {{ name }}<input class="form-control" type="number" data-weight min="0" max="1" step="any" value="{{ method.weights[loop.index0] }}" required></label>{% endfor %}</div>
+<p class="small muted mt-2">Сумма весов равна 1.</p>
+<div class="table-responsive"><table class="table compact"><thead><tr><th>Категория</th><th>Энергия, кВт·ч/мес</th><th>Обслуживание, ₽/мес</th></tr></thead><tbody>
+{% for key,ref in method.references.items() %}<tr><td>{{ catalogs.category.get(key,key) }}</td>
+<td><input aria-label="Энергия {{key}}" class="form-control" type="number" data-category="{{ key }}" data-reference="monthly_kwh" min=".01" step="any" value="{{ ref.monthly_kwh }}" required></td>
+<td><input aria-label="Обслуживание {{key}}" class="form-control" type="number" data-category="{{ key }}" data-reference="monthly_maintenance_rub" min=".01" step="any" value="{{ ref.monthly_maintenance_rub }}" required></td></tr>{% endfor %}
+</tbody></table></div></details><button class="btn btn-primary">Рассчитать и сохранить</button>{{ message() }}</form></section>{% endif %}
+<section class="panel"><div class="panel-header"><h2>Рейтинг оборудования</h2>{% if assessment %}{{ download('/api/assessments/'~assessment.id~'/export', label="Выгрузить снимок") }}{% endif %}</div>
+{% if assessments %}<form method="get" class="actions mb-3"><label>Снимок оценки<select class="form-select" name="selected">{% for row in assessments %}
+<option value="{{ row.id }}"{{ " selected" if assessment.id == row.id else "" }}>{{ row.as_of }} · №{{ row.id }}</option>{% endfor %}</select></label><button class="btn btn-outline-secondary">Показать</button></form>{% endif %}
+{% if assessment %}
+<div class="hero-strip"><span>Парка {{ assessment.metrics.n0 }} ед. · Допущено {{ assessment.metrics.eligible }} · B₀ {{ assessment.metrics.b0|num(2) }} балла</span><span>{{ "Полная оценка" if assessment.metrics.b_complete else "Есть недостающие данные" }}</span></div>
+{% if entries %}<div class="table-responsive"><table class="table"><thead><tr><th>Оборудование</th><th>P, балл</th><th>Энергия, кВт·ч/мес</th><th>Допуск</th><th>Основания и рекомендация</th></tr></thead><tbody>
+{% for row in entries %}<tr><td><a href="/registry/{{ row.asset_id }}">{{ row.snapshot.inventory_number }}</a><div class="small muted">{{ row.snapshot.name }}</div></td>
+<td>{{ row.result.score.priority|num(2) }}<div class="small">{{ row.result.score.level }}</div></td><td>{{ row.result.score.energy_kwh|num(2) }}</td><td>{{ pill("Допущено" if row.eligible else "Заблокировано","good" if row.eligible else "warn") }}</td>
+<td><details><summary>{{ row.result.recommendation }}</summary><ul>{% for reason in row.result.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+<div class="small">{% for key,val in row.result.score.contributions.items() %}{{ key|label }} {{ val|num(2) }}{% if not loop.last %} · {% endif %}{% endfor %}</div></details></td></tr>{% endfor %}
+</tbody></table></div><nav class="pager" aria-label="Страницы рейтинга">{% if page_no > 1 %}<a href="?selected={{ assessment.id }}&page_no={{ page_no-1 }}">Назад</a>{% endif %}<span>Страница {{ page_no }} · {{ entry_count }} записей</span>{% if more %}<a href="?selected={{ assessment.id }}&page_no={{ page_no+1 }}">Далее</a>{% endif %}</nav>
+{% else %}{{ empty("Снимок не содержит записей в выбранной области.") }}{% endif %}
+{% else %}{{ empty("Сохраните первый снимок, чтобы увидеть рейтинг.") }}{% endif %}</section>
+{% endblock %}

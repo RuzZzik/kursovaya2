@@ -7,10 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AssetRow, User
-from app.models.planning import ActiveReservation, Approval, AssessmentRun, AssetAssessment, ExecutionEvent, PlanItem, PlanRun, PlanScenario, ScenarioLimit
+from app.models.planning import ActiveReservation, Approval, AssessmentRun, ExecutionEvent, Methodology, PlanItem, PlanRun, PlanScenario, ScenarioLimit
 from app.services.common import PLANNING_LOCK, audit, fail, lock
 from app.services.contractors import from_catalogue
-from app.services.domain import Money, Reservation, Schema, scaled
+from app.services.domain import Method, Money, Reservation, Schema, scaled
 from app.services.inventory import AssetFilters, apply_values, asset_query, domain_asset, lookup, record_version, values
 from app.services.optimizer import Assignment, cumulative_load, validate
 from app.services.planning import (
@@ -162,7 +162,9 @@ def create_revision(db: Session, run_id: int, user: User, data: Revision) -> Pla
         fail(409, "Для этой версии нельзя создать ревизию.")
     original = db.get(PlanScenario, run.scenario_id)
     previous = db.get(AssessmentRun, original.assessment_id)
-    new = create_assessment(db, user.id, data.assessment or AssessmentInput(as_of=previous.as_of, scope=Scope(**previous.filters)))
+    new = create_assessment(db, user.id, data.assessment or AssessmentInput(
+        as_of=previous.as_of, scope=Scope(**previous.filters),
+        method=Method.model_validate(db.get(Methodology, previous.methodology_id).config)))
     if data.configuration:
         body = data.configuration.model_copy(update={"assessment_id": new.id, "title": data.title})
     else:
@@ -226,7 +228,6 @@ def transition(db: Session, item_id: int, user: User, action: str, data: Event) 
         fail(422, "Дата не может предшествовать предыдущему событию.")
     asset = lookup(db, item.asset_id, for_update=True)
     scenario = db.get(PlanScenario, run.scenario_id)
-    from app.services.domain import Method
     method = Method.model_validate(scenario.snapshots["method"])
     live_contractors = from_catalogue(db)
     provider = next((entry for entry in live_contractors if entry.id == item.contractor_id), None)

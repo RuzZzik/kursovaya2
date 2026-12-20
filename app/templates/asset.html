@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "components.html" import pill, message, charts_render, empty %}
+{% block title %}{{ data.asset.inventory_number if data else "Новая запись" }}{% endblock %}
+{% block content %}
+{% set a = data.asset if data else none %}
+<header class="pagehead"><div><a href="/registry" class="small">← Реестр оборудования</a><h1>{{ a.name if a else "Новое оборудование" }}</h1>
+<p>{% if a %}{{ a.inventory_number }} · версия {{ a.version_no }} · {{ a.status|label }}{% else %}Укажите учётные сведения и параметры оценки.{% endif %}</p></div>
+{% if reservation %}<a class="btn btn-outline-secondary" href="/plans/{{ reservation.run_id }}">Действующий план №{{ reservation.run_id }}</a>{% endif %}</header>
+{% if rating %}
+<section class="panel"><div class="panel-header"><h2>Индекс приоритета {{ rating.result.score.priority|num(2) }}</h2>{{ pill("Допущено" if rating.eligible else "Заблокировано","good" if rating.eligible else "warn") }}</div>
+<p class="muted">Оценка №{{ rating.assessment_id }} от {{ rating.result.score.as_of }} · Версия записи {{ rating.asset_version }}{% if rating.asset_version != a.version_no %} · Требуется обновить оценку{% endif %}</p>
+<p>{{ rating.result.recommendation }}</p>{% if rating.result.reasons %}<ul>{% for reason in rating.result.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
+<table class="table compact"><thead><tr><th>Компонент</th><th>Значение</th><th>Вес</th><th>Вклад, балл</th></tr></thead><tbody>{% for key,value in rating.result.score.components.items() %}<tr>
+<td>{{ key|label }}</td><td>{{ value|num(3) }}</td><td>{{ rating.result.score.weights[key]|num(2) }}</td><td>{{ rating.result.score.contributions[key]|num(2) }}</td></tr>{% endfor %}</tbody></table>
+<p class="small muted">Энергия {{ rating.result.score.energy_kwh|num(2) }} кВт·ч/мес. Возможная стоимость по исполнителям {% for key,value in rating.result.costs_rub.items() %} №{{ key }} — {{ value|num(2) }} ₽{% if not loop.last %},{% endif %}{% else %}не рассчитана{% endfor %}.</p>
+</section>{{ charts_render(charts) }}{% endif %}
+{% set can_edit = user.role == "planner" and (not a or not a.archived and a.status not in ["handed_over", "disposed"]) %}
+<section class="panel"><h2>Учётные сведения</h2>
+{% if can_edit %}
+<form class="action-form" data-endpoint="{{ '/api/assets/' ~ a.id if a else '/api/assets' }}" data-method="{{ 'PATCH' if a else 'POST' }}" data-mode="{{ 'patch-asset' if a else '' }}" data-redirect="/registry/{id}">
+ {% if a %}<input type="hidden" name="version_no" value="{{ a.version_no }}">{% endif %}
+ <div class="form-grid wide">
+ {% for field in fields %}<label>{{ field.title }}{% if field.required %} *{% endif %}
+  {% if field.type == "bool" %}<select class="form-select" name="{{ field.key }}"><option value="false"{{ " selected" if not field.value else "" }}>Нет</option><option value="true"{{ " selected" if field.value else "" }}>Да</option></select>
+  {% elif field.type == "select" %}<select class="form-select" name="{{ field.key }}"{{ " required" if field.required else "" }}>
+    {% if field.required and not field.value %}<option value="">Выберите</option>{% endif %}{% for key,name in field.options.items() %}<option value="{{ key }}"{{ ' selected' if key == field.value else '' }}>{{ name }}</option>{% endfor %}</select>
+  {% elif field.type == "readonly" %}<input class="form-control" value="{{ field.value|label }}" readonly>
+  {% else %}<input class="form-control" type="{{ field.type }}" name="{{ field.key }}" value="{{ field.value if field.value is not none else '' }}" {% if field.type=="number" %}step="{{ field.step }}" min="0"{% endif %}{{ " required" if field.required else "" }} {% if not field.required %}{{ "data-empty" if field.type=="text" and field.key!="serial_number" else "data-null" }}{% endif %}>
+  {% endif %}</label>{% endfor %}
+ </div><div class="actions mt-3"><button class="btn btn-primary">Сохранить</button><a href="/registry">Назад</a></div>{{ message() }}
+</form>
+{% else %}
+<dl class="definitions mt-3">{% for field in fields %}<div><dt>{{ field.title }}</dt><dd>{% if field.value is sameas true %}Да{% elif field.value is sameas false %}Нет{% elif field.value is none or field.value == "" %}Не указано{% else %}{{ field.value|label }}{% endif %}</dd></div>{% endfor %}</dl>
+{% endif %}</section>
+{% if a %}
+<section class="panel"><div class="panel-header"><h2>Осмотры и история</h2></div>
+{% if can_edit %}<details class="box"><summary>Зафиксировать осмотр</summary><form data-endpoint="/api/assets/{{ a.id }}/inspections">
+<input type="hidden" name="version_no" value="{{ a.version_no }}">
+<div class="form-grid">
+<label>Дата<input class="form-control" type="date" name="inspection_date" value="{{ today() }}" required></label>
+<label>Состояние<select class="form-select" name="condition_state">{% for key in ["working","repairable","unrepairable","unknown"] %}<option value="{{ key }}"{{ ' selected' if a.condition_state == key else '' }}>{{ key|label }}</option>{% endfor %}</select></label>
+<label>Баллы<input class="form-control" type="number" min="0" max="5" name="condition_score" data-null value="{{ a.condition_score if a.condition_score is not none else '' }}"></label>
+<label>Примечание<input class="form-control" name="note" maxlength="1000"></label>
+<button class="btn btn-outline-secondary">Записать осмотр</button></div>{{ message() }}</form></details>{% endif %}
+{% if data.inspections %}<ul class="timeline">{% for row in data.inspections %}<li>{{ row.date }} · {{ row.state|label }} · {{ row.score if row.score is not none else "—" }} · {{ row.note or "без примечания" }}</li>{% endfor %}</ul>{% else %}<p class="muted">Отдельных записей осмотра пока нет.</p>{% endif %}
+<details class="box"><summary>Версии записи ({{ data.history|length }})</summary><ul class="timeline">{% for row in data.history %}<li>Версия {{ row.version }} · {{ row.date[:19]|replace('T',' ') }} · {{ row.snapshot.status|label }} · пользователь №{{ row.actor_id }}</li>{% endfor %}</ul></details>
+{% if user.role == "planner" and not a.archived %}<a href="/lifecycle?asset={{ a.id }}" class="btn btn-outline-secondary">Запросить архивирование или удаление</a>{% endif %}
+</section>
+{% endif %}
+{% endblock %}
