@@ -1,12 +1,14 @@
 import hashlib
 import json
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models import Audit
+from app.config import settings
 
 MAINTENANCE_LOCK = 839190210377
 PLANNING_LOCK = 839190210378
@@ -16,6 +18,10 @@ IMPORT_LOCK = 839190210380
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def local_date():
+    return now().astimezone(ZoneInfo(settings().default_timezone)).date()
 
 
 def fail(status: int, message: str):

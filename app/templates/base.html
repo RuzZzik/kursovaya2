@@ -6,10 +6,11 @@
   <title>{% block title %}Планирование утилизации{% endblock %} · ЭкоПарк</title>
   <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
   <link rel="stylesheet" href="/static/app.css">
-  {% if charts %}<script defer src="/assets-local/plotly.js"></script>{% endif %}
   <script defer src="/static/app.js"></script>
+  {% if charts %}<script defer src="/assets-local/plotly.js"></script>{% endif %}
 </head>
 <body>
+<noscript><div class="notice">Для форм и графиков требуется JavaScript браузера.</div></noscript>
 {% if user %}
 <div class="shell">
   <aside class="sidebar">
@@ -39,7 +40,7 @@
     </div>
   </aside>
   <main class="main">
-    <div class="topline"><span class="mark">Учебная проектная среда</span><span>{{ today() }}</span></div>
+    <div class="topline"><span class="project-mode">Учебная проектная среда</span><span>{{ today() }}</span></div>
     {% block content %}{% endblock %}
   </main>
 </div>

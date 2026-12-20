@@ -152,3 +152,14 @@ def test_full_incremental_restore_and_integrity(database, isolated_restore, clie
     assert admin.post(f"{D}/admin/backups/{key}/verify", json={}).status_code == 409
     artifact.write_bytes(content)
     assert admin.post(f"{D}/admin/backups/{key}/verify", json={}).status_code == 200
+    with Session(database) as db:
+        leaf = db.get(BackupRecord, key)
+        leaf.parent_id = None
+        db.commit()
+    assert admin.post(f"{D}/admin/backups/{key}/verify", json={}).status_code == 409
+    with Session(database) as db:
+        leaf = db.get(BackupRecord, key)
+        leaf.parent_id = full_data["id"]
+        leaf.schema_version = "incompatible"
+        db.commit()
+    assert admin.post(f"{D}/admin/backups/{key}/verify", json={}).status_code == 409

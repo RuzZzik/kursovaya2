@@ -32,8 +32,10 @@ def safe_cell(value):
         return json.dumps(value, ensure_ascii=False, default=str)
     if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
         try:
-            if value.startswith("-") and str(Decimal(value)).lower() != "-infinity":
-                return Decimal(value)
+            if value.startswith("-"):
+                decimal = Decimal(value)
+                if decimal.is_finite():
+                    return decimal
         except ArithmeticError:
             pass
         return "'" + value

@@ -2,7 +2,7 @@
 {% from "components.html" import pill, message, empty %}
 {% block title %}Источники данных{% endblock %}
 {% block content %}
-<header class="pagehead"><div><h1>{{ "Предпросмотр импорта" if preview else "Источники данных" }}</h1><p>Исходные файлы, история версий и ошибки загрузки.</p></div><a class="btn btn-outline-secondary" href="/api/imports/template.csv">Шаблон CSV</a></header>
+<header class="pagehead"><div><h1>{{ "Предпросмотр импорта" if preview else "Источники данных" }}</h1><p>Исходные файлы, история версий и ошибки загрузки.</p></div><div class="actions"><a class="btn btn-outline-secondary" href="/api/imports/template.csv">Шаблон CSV</a><a class="btn btn-outline-secondary" href="/api/imports/template.xlsx">Шаблон XLSX</a></div></header>
 {% if preview %}
 <section class="panel"><div class="panel-header"><h2>{{ preview.source.name }}</h2>{{ pill(preview.status) }}</div>
 <dl class="definitions"><div><dt>Версия источника</dt><dd>{{ preview.source.version }}</dd></div><div><dt>Проверено строк</dt><dd>{{ preview.count }}</dd></div><div><dt>Объём</dt><dd>{{ preview.source.bytes }} байт</dd></div><div><dt>SHA-256 оригинала</dt><dd>{{ preview.source.sha256 }}</dd></div></dl>
@@ -17,8 +17,10 @@
 <label>Файл<input class="form-control" type="file" name="file" accept=".csv,.xlsx" required></label>
 <div class="actions"><button class="btn btn-primary">Проверить файл</button>{{ message() }}</div></form>
 <p class="small muted mt-2">Колонки по шаблону, даты ГГГГ-ММ-ДД, числа с десятичной точкой. Для XLSX используется один лист.</p>
-<details class="box"><summary>Сгенерировать учебные данные</summary><form class="form-grid" data-endpoint="/api/demo/generate?seed=42&count=500" data-redirect="/sources/imports/{id}">
-<div class="muted">500 записей · seed 42 · дата оценки 2026-01-01. Повторный запуск проверяет контрольную сумму.</div>
+<details class="box"><summary>Сгенерировать учебные данные</summary><form class="form-grid" data-endpoint="/api/demo/generate" data-mode="demo" data-redirect="/sources/imports/{id}">
+<label>Случайное зерно<input class="form-control" type="number" value="42" name="seed" required></label>
+<label>Число записей<input class="form-control" type="number" min="1" max="5000" value="500" name="count" required></label>
+<div class="muted">Дата оценки 2026-01-01. Повторный запуск проверяет контрольную сумму.</div>
 <button class="btn btn-outline-secondary">Сгенерировать набор</button>{{ message() }}</form></details>
 </section>{% endif %}
 <section class="panel"><h2>Журнал импортов</h2>

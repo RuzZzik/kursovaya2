@@ -14,3 +14,9 @@
 | import_runs, import_errors | Предпросмотр, автор, строки, ошибки, результат подтверждения |
 | assets, asset_inspections, asset_status_history | Инвентарный реестр, осмотры и снимки изменений |
 | audit_log | Автор, вид действия, результат, объект, дата и безопасные сведения |
+| contractors, contractor_categories, contractor_locations, contractor_rates, contractor_capacities | Версионируемые области допуска, тарифы, месяцы и лимиты |
+| methodology_versions, global_method, assessment_runs, asset_assessments, recommendations | Конфигурация оценки, снимки, компоненты, решение и рекомендации |
+| plan_scenarios, scenario_limits, plan_runs | Сценарий, версия, лимиты, входы, попытки и статусы расчёта |
+| plan_items, plan_metrics, approvals, active_reservations, execution_events | Позиции, цена в рублях, масса в кг, показатели, согласования и подтверждения |
+| lifecycle_requests, retention_rules, storage_settings, storage_snapshots | Правила и решения о хранении, измеренный объём и коэффициенты |
+| backup_records | Каталог локальных архивов, зависимость по parent_id, SHA-256 и результаты проверки |

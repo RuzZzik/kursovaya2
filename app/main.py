@@ -1,4 +1,5 @@
 from secrets import token_urlsafe
+from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -37,6 +38,7 @@ app.include_router(web_administration_router)
 
 @app.middleware("http")
 async def safety_headers(request: Request, call_next):
+    request.state.request_id = uuid4().hex
     length = request.headers.get("content-length")
     if request.method in {"POST", "PUT", "PATCH"} and (
         (length is not None and (not length.isascii() or not length.isdecimal() or len(length) > 10 or int(length) > FILE_MAX + 65536))
@@ -47,6 +49,7 @@ async def safety_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "same-origin"
     response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Request-ID"] = request.state.request_id
     if request.url.path != "/health":
         response.headers["Cache-Control"] = "no-store"
     return response

@@ -90,8 +90,13 @@ document.addEventListener("submit", async event => {
         const multipart = form.enctype === "multipart/form-data";
         const headers = {"X-CSRF-Token": csrf, "Accept": "application/json"};
         if (!multipart) headers["Content-Type"] = "application/json";
-        const response = await fetch(form.dataset.endpoint, {method: form.dataset.method || "POST", headers,
-            body: multipart ? new FormData(form) : JSON.stringify(payload(form))});
+        const url = new URL(form.dataset.endpoint, window.location.origin);
+        const demo = form.dataset.mode === "demo";
+        if (demo) {
+            for (const [key, value] of Object.entries(formValues(form))) url.searchParams.set(key, value);
+        }
+        const response = await fetch(url, {method: form.dataset.method || "POST", headers,
+            body: multipart ? new FormData(form) : JSON.stringify(demo ? {} : payload(form))});
         if (!response.ok) {
             const problem = await response.json().catch(() => ({}));
             throw new Error(problem.detail || "Не удалось выполнить операцию.");
@@ -118,6 +123,7 @@ document.addEventListener("submit", async event => {
         if (button) button.disabled = false;
     }
 });
+document.body.classList.add("forms-ready");
 
 for (const form of document.querySelectorAll("form[data-mode=scenario]")) {
     const dateField = form.querySelector("[name=start_month]");
@@ -160,11 +166,12 @@ for (const form of document.querySelectorAll("form[data-mode=scenario]")) {
     updateMonths();
 }
 
+document.addEventListener("DOMContentLoaded", () => {
 for (const element of document.querySelectorAll(".plot")) {
     if (!window.Plotly) continue;
     const data = jsonBlock(element.parentElement, "script[type='application/json']", {});
     const type = data.kind === "histogram" ? "histogram" : data.kind === "bar" ? "bar" : "scatter";
-    const primary = {x: data.x, y: data.y, type, name: "План", marker: {color: "#2b9c7d"}, line: {color: "#08765e", width: 3}};
+    const primary = {x: data.x, y: data.y, type, name: data.second ? "План" : "", marker: {color: "#2b9c7d"}, line: {color: "#08765e", width: 3}};
     if (type === "histogram") {
         primary.x = data.y;
         delete primary.y;
@@ -180,10 +187,12 @@ for (const element of document.querySelectorAll(".plot")) {
         autosize: true, height: 245, margin: {l: 44, r: 12, b: 45, t: 12},
         paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff",
         font: {family: "Segoe UI, sans-serif", size: 11, color: "#49675d"},
-        xaxis: {automargin: true, fixedrange: true}, yaxis: {gridcolor: "#e5ede9", rangemode: "tozero", fixedrange: true},
+        xaxis: {automargin: true, fixedrange: true, type: /^\d{4}-\d{2}$/.test(data.x[0]) ? "category" : undefined},
+        yaxis: {gridcolor: "#e5ede9", rangemode: "tozero", fixedrange: true},
         legend: {orientation: "h", y: 1.14}, showlegend: series.length > 1, separators: ", ",
     }, {responsive: true, displayModeBar: false});
 }
+});
 
 const poll = document.querySelector("[data-poll]");
 if (poll) {

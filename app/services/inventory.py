@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models import AssetInspection, AssetRow, AssetStatusHistory, Category, Department, Location
-from app.services.common import IMPORT_LOCK, PLANNING_LOCK, audit, canonical, fail, lock, sha
+from app.services.common import IMPORT_LOCK, PLANNING_LOCK, audit, canonical, fail, local_date, lock, sha
 from app.services.domain import Asset, AssetData, Condition, Schema
 from app.services.generator import CATEGORIES, DEPARTMENTS, LOCATIONS
 
@@ -161,10 +161,13 @@ def update_asset(db: Session, asset_id: int, change: AssetChange, actor_id: int,
 
 def save_inspection(db: Session, asset_id: int, data: Inspection, actor_id: int) -> AssetRow:
     changes = data.model_dump(exclude={"version_no", "note"})
-    row = update_asset(db, asset_id, AssetChange(version_no=data.version_no, changes=changes), actor_id, inspection=True)
-    if data.inspection_date > date.today():
+    if data.inspection_date > local_date():
         fail(422, "Осмотр нельзя датировать будущим.")
-    db.add(AssetInspection(asset_id=asset_id, actor_id=actor_id, note=data.note, **changes))
+    if data.condition_state == "unrepairable":
+        changes["powered_hours_per_day"] = Decimal(0)
+    row = update_asset(db, asset_id, AssetChange(version_no=data.version_no, changes=changes), actor_id, inspection=True)
+    db.add(AssetInspection(asset_id=asset_id, actor_id=actor_id, note=data.note,
+                           **data.model_dump(exclude={"version_no", "note"})))
     audit(db, actor_id, "inspection", "asset", asset_id)
     return row
 
@@ -206,7 +209,7 @@ def filtered_query(db: Session, filters: AssetFilters, as_of: date | None = None
     from app.models.planning import AssessmentRun, AssetAssessment
 
     snapshot = db.scalar(select(AssessmentRun.id).order_by(AssessmentRun.id.desc()).limit(1))
-    query = asset_query(filters, as_of or date.today())
+    query = asset_query(filters, as_of or local_date())
     if filters.min_priority is not None or filters.eligible is not None or filters.sort == "priority":
         query = query.outerjoin(AssetAssessment, (AssetAssessment.assessment_id == snapshot)
                                 & (AssetAssessment.asset_id == AssetRow.id) & (AssetAssessment.asset_version == AssetRow.version_no))

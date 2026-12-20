@@ -7,8 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AssetRow, User
-from app.models.planning import ActiveReservation, Approval, AssessmentRun, ExecutionEvent, Methodology, PlanItem, PlanRun, PlanScenario, ScenarioLimit
-from app.services.common import PLANNING_LOCK, audit, fail, lock
+from app.models.planning import ActiveReservation, Approval, AssessmentRun, AssetAssessment, ExecutionEvent, Methodology, PlanItem, PlanRun, PlanScenario, ScenarioLimit
+from app.services.common import PLANNING_LOCK, audit, fail, local_date, lock
 from app.services.contractors import from_catalogue
 from app.services.domain import Method, Money, Reservation, Schema, scaled
 from app.services.inventory import AssetFilters, apply_values, asset_query, domain_asset, lookup, record_version, values
@@ -133,7 +133,7 @@ def approval(db: Session, run_id: int, user: User, decision: Literal["approve", 
         for item in db.scalars(select(PlanItem).where(PlanItem.run_id == parent.id, PlanItem.status.in_(OPEN_ITEMS)).with_for_update()):
             release(db, item)
             item.status = "cancelled"
-            db.add(ExecutionEvent(plan_item_id=item.id, actor_id=user.id, transition="cancelled", event_date=date.today(),
+            db.add(ExecutionEvent(plan_item_id=item.id, actor_id=user.id, transition="cancelled", event_date=local_date(),
                                   comment="Заменено утверждённой ревизией."))
         parent.status = "cancelled"
         parent.superseded_by = run.id
@@ -188,7 +188,7 @@ def cancel(db: Session, run_id: int, user: User, comment: str) -> PlanRun:
             release(db, item)
             item.status = "cancelled"
             db.add(ExecutionEvent(plan_item_id=item.id, actor_id=user.id, transition="cancelled",
-                                  event_date=date.today(), comment=comment))
+                                  event_date=local_date(), comment=comment))
     else:
         fail(409, "Этот план нельзя отменить в текущем статусе.")
     run.status = "cancelled"
@@ -221,7 +221,7 @@ def transition(db: Session, item_id: int, user: User, action: str, data: Event) 
         fail(409, "Для исполнения нужен утверждённый план.")
     if run.status == "cancelled" and item.status not in TRANSFERRED:
         fail(409, "У отменённого плана можно закрыть только переданные позиции.")
-    if data.event_date > date.today():
+    if data.event_date > local_date():
         fail(422, "Фактическая дата не может лежать в будущем.")
     previous = list(db.scalars(select(ExecutionEvent).where(ExecutionEvent.plan_item_id == item_id).order_by(ExecutionEvent.id)))
     if previous and data.event_date < previous[-1].event_date:
@@ -245,6 +245,9 @@ def transition(db: Session, item_id: int, user: User, action: str, data: Event) 
             record_version(db, asset, user.id, "record_sanitization", ["sanitization_status"])
         item.status = "prepared"
     elif action == "handover" and item.status == "prepared":
+        approved_asset = db.get(AssetAssessment, item.snapshot_id).snapshot
+        if any(approved_asset[key] != getattr(asset, key) for key in ("department", "location", "category")) or asset.mass_kg != item.mass_kg:
+            fail(409, "Изменились площадка, категория, подразделение или масса. Пересогласуйте позицию.")
         readiness = assess(domain_asset(asset), data.event_date, method, [provider] if provider else [])
         # Порог определяется утверждённым снимком. При передаче повторно проверяются операционные условия.
         blockers = [reason for reason in readiness.reasons if reason != "Приоритет ниже порога"]
@@ -259,14 +262,14 @@ def transition(db: Session, item_id: int, user: User, action: str, data: Event) 
         if not reservation or reservation.plan_item_id != item.id:
             fail(409, "Действующее резервирование отсутствует.")
         month = data.event_date.replace(day=1)
+        candidates = [entry for entry in reservations(db) if entry.asset_id != item.asset_id]
+        revised = Reservation.model_validate(reservation, from_attributes=True).model_copy(update={"month": month})
+        capacity = provider.capacities.get(month, provider.default_capacity)
+        participants = [entry for entry in [*candidates, revised] if entry.month == month and entry.contractor_id == provider.id]
+        if ((capacity.units is not None and len(participants) > capacity.units) or
+            (capacity.mass_kg is not None and sum(entry.mass_grams for entry in participants) > scaled(capacity.mass_kg, 1000))):
+            fail(409, "На фактический месяц не хватает ёмкости исполнителя.")
         if month != reservation.month:
-            candidates = [entry for entry in reservations(db) if entry.asset_id != item.asset_id]
-            revised = Reservation.model_validate(reservation, from_attributes=True).model_copy(update={"month": month})
-            capacity = provider.capacities.get(month, provider.default_capacity)
-            participants = [entry for entry in [*candidates, revised] if entry.month == month and entry.contractor_id == provider.id]
-            if ((capacity.units is not None and len(participants) > capacity.units) or
-                (capacity.mass_kg is not None and sum(entry.mass_grams for entry in participants) > scaled(capacity.mass_kg, 1000))):
-                fail(409, "На фактический месяц не хватает ёмкости исполнителя.")
             from app.services.domain import Scenario
             if month not in Scenario.model_validate(scenario.config).months:
                 fail(409, "Фактический месяц за пределами горизонта. Требуется новая ревизия.")
@@ -304,7 +307,9 @@ def transition(db: Session, item_id: int, user: User, action: str, data: Event) 
 
 
 def plan_fact(db: Session, run_id: int, as_of: date | None = None) -> dict:
-    as_of = as_of or date.today()
+    as_of = as_of or local_date()
+    run = db.get(PlanRun, run_id)
+    tracking = run.status in {"approved", "in_execution", "completed", "cancelled"}
     rows = []
     for item in plan_items(db, run_id):
         handover = next((event for event in item["events"] if event["transition"] == "handed_over" and event["evidence"]), None)
@@ -312,7 +317,7 @@ def plan_fact(db: Session, run_id: int, as_of: date | None = None) -> dict:
         actual = Decimal(completion["actual_cost"]) if completion and item["status"] in {"completion_pending", "completed"} else None
         handed_at = date.fromisoformat(handover["date"]) if handover else None
         planned = date.fromisoformat(item["planned_date"])
-        relevant_open = item["status"] not in {"cancelled", "deferred"}
+        relevant_open = tracking and item["status"] not in {"cancelled", "deferred"}
         rows.append(item | {"handed_at": handed_at.isoformat() if handed_at else None,
                             "actual_cost": str(actual) if actual is not None else None,
                             "difference": str(actual - Decimal(item["cost_rub"])) if actual is not None else None,

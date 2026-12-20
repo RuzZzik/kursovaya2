@@ -59,7 +59,7 @@ def catalog_map(db):
 
 
 def chart(kind, title, labels, values, *, unit="", second=None):
-    data = {"kind": kind, "title": title, "x": [escape(str(value)) for value in labels],
+    data = {"kind": kind, "title": title, "x": [value if isinstance(value, (int, float)) else escape(str(value)) for value in labels],
             "y": [float(value) if value is not None else None for value in values], "unit": unit}
     if second:
         data["second"] = {"name": second[0], "values": [float(value) if value is not None else None for value in second[1]]}

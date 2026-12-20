@@ -1,4 +1,3 @@
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -6,6 +5,7 @@ from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
 from app.services.auth import csrf_token
+from app.services.common import local_date
 
 ROOT = Path(__file__).resolve().parents[1]
 templates = Jinja2Templates(directory=ROOT / "templates")
@@ -54,7 +54,7 @@ def tone(value):
 
 
 templates.env.filters.update(num=number, label=label, tone=tone)
-templates.env.globals.update(today=lambda: date.today().isoformat())
+templates.env.globals.update(today=lambda: local_date().isoformat())
 
 
 def page(request: Request, name: str, user=None, **context):

@@ -1,12 +1,12 @@
 import csv
 import io
 import re
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from cryptography.exceptions import InvalidTag
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import ValidationError
 from sqlalchemy import func, select
@@ -26,6 +26,8 @@ COLUMNS = tuple(AssetData.model_fields)
 REQUIRED = {key for key, field in AssetData.model_fields.items() if field.is_required()}
 KEY = re.compile(r"[\w.-]{1,120}\Z")
 FILE_TYPES = {".csv", ".xlsx"}
+DATE_COLUMNS = {key for key in COLUMNS if key.endswith("_date")}
+ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 
 
 def safe_name(name: str) -> str:
@@ -86,11 +88,18 @@ def parse(content: bytes, suffix: str) -> tuple[list[tuple[int, AssetData]], lis
             if formula or any(isinstance(value, str) and value.lstrip().startswith("=") for value in raw):
                 errors.append((index, "Формулы в исходнике запрещены."))
                 continue
+            if suffix == ".xlsx" and len(raw) < len(columns):
+                raw += [None] * (len(columns) - len(raw))
             if len(raw) != len(columns):
                 errors.append((index, "Число значений не совпадает с заголовком."))
                 continue
             try:
                 fields = {key: value for key, value in zip(columns, raw) if value is not None and value != ""}
+                wrong = [key for key in DATE_COLUMNS & fields.keys() if not isinstance(fields[key], date)
+                         and not ISO_DATE.fullmatch(str(fields[key]))]
+                if wrong:
+                    errors.append((index, "Требуется дата ГГГГ-ММ-ДД: " + ", ".join(sorted(wrong))))
+                    continue
                 parsed.append((index, AssetData.model_validate(fields)))
             except ValidationError as exc:
                 errors.append((index, short_validation(exc)))
@@ -277,6 +286,19 @@ def csv_bytes(items: list[dict], columns: tuple[str, ...] = COLUMNS) -> bytes:
 def template_csv() -> bytes:
     example = generate(count=1)[0].model_dump(mode="json", include=set(COLUMNS))
     return csv_bytes([example])
+
+
+def template_xlsx() -> bytes:
+    sheet_book = Workbook()
+    sheet = sheet_book.active
+    sheet.title = "Оборудование"
+    example = generate(count=1)[0].model_dump(mode="json", include=set(COLUMNS))
+    sheet.append(list(COLUMNS))
+    sheet.append([example[key] for key in COLUMNS])
+    sheet.freeze_panes = "A2"
+    stream = io.BytesIO()
+    sheet_book.save(stream)
+    return stream.getvalue()
 
 
 def seed_inventory(db: Session, actor_id: int, seed: int, count: int) -> dict:

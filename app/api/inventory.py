@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from app.models import Category, Department, Location
 from app.services.auth import Db, LoggedIn, Planner, require_csrf
 from app.services.domain import AssetData
-from app.services.imports import FILE_MAX, confirm_import, import_detail, make_preview, seed_inventory, template_csv
+from app.services.imports import FILE_MAX, confirm_import, import_detail, make_preview, seed_inventory, template_csv, template_xlsx
 from app.services.inventory import AssetChange, AssetFilters, Inspection, add_asset, asset_output, card, list_assets, save_inspection, update_asset
 from fastapi.responses import Response
 from sqlalchemy import select
@@ -56,6 +56,12 @@ def inspect(asset_id: int, data: Inspection, db: Db, user: Planner):
 @router.get("/imports/template.csv")
 def csv_template(user: LoggedIn):
     return Response(template_csv(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="inventory-template.csv"'})
+
+
+@router.get("/imports/template.xlsx")
+def xlsx_template(user: LoggedIn):
+    return Response(template_xlsx(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="inventory-template.xlsx"'})
 
 
 @router.post("/imports", status_code=201, dependencies=csrf)

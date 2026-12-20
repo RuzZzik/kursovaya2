@@ -118,6 +118,8 @@ def progress(run: PlanRun) -> int | None:
 
 def calculate(run_id: int, token: str):
     engine = engine_for(settings().database_url)
+    # RQ запущен через fork: сокеты пула родителя не принадлежат дочернему процессу.
+    engine.dispose(close=False)
     try:
         with Session(engine) as db:
             lock(db)

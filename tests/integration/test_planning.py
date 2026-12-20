@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from time import sleep
 from uuid import uuid4
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models.planning import ActiveReservation, PlanRun
 from app.services.contractors import seed_demo_contractors
+from app.services.common import now
 from app.services.generator import generate
 from app.services.imports import COLUMNS
 from app.tasks.queue import PlanningJob, calculate, queue
@@ -192,3 +194,68 @@ def test_queue_unavailable_attempt_can_be_retried(database, client_for, account,
     drain(real_queue)
     state = planner.get(f"{D}/runs/{run}").json()
     assert state["attempt"] == 2 and state["job_state"] == "finished"
+
+
+def test_common_month_limit_conflict_between_different_assets(database, client_for, account, real_queue):
+    setup_catalog(database, account)
+    planner = client_for("planner")
+    approver = client_for("approver")
+    assets = [planner.post(D + "/assets", json=demo_asset(number) | {
+        "mandatory_retirement_reason": "Учебное решение о включении в план"
+    }).json()["id"] for number in ("ALPHA", "BETA")]
+    assessment = new_assessment(planner)
+    runs = [
+        start(planner, new_scenario(planner, assessment, mandatory={str(key): None}, monthly={AS_OF: {"units": 1}}), ["milp"])[0]
+        for key in assets
+    ]
+    drain(real_queue)
+    for run in runs:
+        response = planner.post(f"{D}/runs/{run}/submit", json={})
+        assert response.status_code == 200, response.text
+    assert approver.post(f"{D}/runs/{runs[0]}/approve", json={}).status_code == 200
+    rejected = approver.post(f"{D}/runs/{runs[1]}/approve", json={})
+    assert rejected.status_code == 409 and "лимит" in rejected.json()["detail"], rejected.text
+
+
+def test_lost_redis_job_reconciles_then_restarts(database, client_for, account, real_queue):
+    setup_catalog(database, account)
+    planner = client_for("planner")
+    assert planner.post(D + "/assets", json=demo_asset("LOST")).status_code == 201
+    scenario = new_scenario(planner, new_assessment(planner))
+    run = start(planner, scenario, ["greedy"])[0]
+    with Session(database) as db:
+        row = db.get(PlanRun, run)
+        job = real_queue.fetch_job("disposal-" + row.job_token)
+        job.delete()
+        row.created_at = now() - timedelta(minutes=2)
+        db.commit()
+    state = planner.get(f"{D}/runs/{run}").json()
+    assert state["job_state"] == "failed"
+    retry = start(planner, scenario, ["greedy"], retry=True)[0]
+    drain(real_queue)
+    assert planner.get(f"{D}/runs/{retry}").json()["job_state"] == "finished"
+
+
+def test_rq_timeout_keeps_no_partial_result(database, client_for, account, real_queue, monkeypatch):
+    from app.tasks import queue as task_module
+
+    setup_catalog(database, account)
+    planner = client_for("planner")
+    assert planner.post(D + "/assets", json=demo_asset("TIMEOUT")).status_code == 201
+    key = new_scenario(planner, new_assessment(planner))
+    run = start(planner, key, ["milp"])[0]
+    with Session(database) as db:
+        token = db.get(PlanRun, run).job_token
+    job = real_queue.fetch_job("disposal-" + token)
+    job.timeout = 1
+    job.save()
+    with monkeypatch.context() as slowed:
+        slowed.setattr(task_module, "solve", lambda problem: sleep(3))
+        drain(real_queue)
+    state = planner.get(f"{D}/runs/{run}").json()
+    assert state["job_state"] == "failed"
+    assert not state["metrics"]
+    assert planner.get(f"{D}/runs/{run}/items").json() == []
+    retry = start(planner, key, ["milp"], retry=True)[0]
+    drain(real_queue)
+    assert planner.get(f"{D}/runs/{retry}").json()["solver_status"] == "optimal"

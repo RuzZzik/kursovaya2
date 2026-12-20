@@ -25,6 +25,9 @@ def test_user_pages_and_reconciled_exports(client_for):
     assert sheet[1][0] == "WEB-1"
     result = client.get(f"/api/assessments/{assessment}/results").json()["items"][0]
     assert sheet[1][2] == result["result"]["score"]["priority"]
+    template = client.get("/api/imports/template.xlsx")
+    assert template.status_code == 200
+    assert next(load_workbook(io.BytesIO(template.content)).active.values)[0] == "inventory_number"
     csv_export = client.post("/api/assets/export", json={"format": "csv", "filters": {"q": "WEB-1"}})
     records = list(csv.reader(io.StringIO(csv_export.content.decode("utf-8-sig"))))
     assert records[1][0] == "WEB-1"
