@@ -1,0 +1,31 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    database_url: str = ""
+    test_database_url: str = ""
+    restore_database_url: str = ""
+    redis_url: str = "redis://127.0.0.1:6379/4"
+    test_redis_url: str = ""
+    secret_key: str = ""
+    file_encryption_key: str = ""
+    backup_encryption_key: str = ""
+    app_env: str = "local"
+    app_data_dir: Path = Path("var")
+    default_timezone: str = "Europe/Moscow"
+    author_name: str = ""
+    author_group: str = ""
+    author_university: str = ""
+    author_contact: str = ""
+    author_experience: str = ""
+    author_dates: str = ""
+
+
+@lru_cache
+def settings() -> Settings:
+    return Settings()
