@@ -1,10 +1,45 @@
 from pathlib import Path
+from secrets import token_urlsafe
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.api.errors import add_handlers
+from app.api.inventory import router as inventory_router
+from app.config import settings
+from app.services.auth import SESSION_HOURS, router as auth_router
+from app.services.imports import FILE_MAX
 
 app = FastAPI(title="Планирование утилизации оборудования")
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+config = settings()
+if config.app_env != "local" and len(config.secret_key) < 32:
+    raise RuntimeError("Укажите отдельный SECRET_KEY длиной не менее 32 символов.")
+app.add_middleware(SessionMiddleware, secret_key=config.secret_key or token_urlsafe(32),
+                   same_site="lax", https_only=config.app_env != "local", max_age=SESSION_HOURS * 3600,
+                   session_cookie="disposal_session")
+add_handlers(app, templates)
+app.include_router(auth_router)
+app.include_router(inventory_router)
+
+
+@app.middleware("http")
+async def safety_headers(request: Request, call_next):
+    length = request.headers.get("content-length")
+    if request.method in {"POST", "PUT", "PATCH"} and (
+        (length is not None and (not length.isascii() or not length.isdecimal() or len(length) > 10 or int(length) > FILE_MAX + 65536))
+        or request.headers.get("transfer-encoding")
+    ):
+        return JSONResponse({"detail": "Передайте запрос с известным размером не более 8 МиБ."}, status_code=413)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path != "/health":
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/health")

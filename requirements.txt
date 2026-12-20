@@ -12,6 +12,7 @@ PuLP==3.2.2
 Jinja2==3.1.6
 plotly==6.2.0
 openpyxl==3.1.5
+defusedxml==0.7.1
 argon2-cffi==25.1.0
 cryptography==45.0.7
 python-multipart==0.0.22
